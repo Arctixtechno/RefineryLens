@@ -83,11 +83,14 @@ class FreightQuote:
         for leg in self.legs:
             if leg.mode == "sea":
                 via = f" via {'+'.join(leg.canals).title()}" if leg.canals else ""
-                parts.append(f"{leg.vessel} {leg.origin} -> {leg.destination}"
-                             f" {leg.distance_nm:,.0f} nm{via} ${leg.usd_per_bbl:.2f}/bbl")
+                parts.append(
+                    f"{leg.vessel} {leg.origin} -> {leg.destination}"
+                    f" {leg.distance_nm:,.0f} nm{via} ${leg.usd_per_bbl:.2f}/bbl"
+                )
             else:
-                parts.append(f"pipeline {leg.origin} -> {leg.destination}"
-                             f" ${leg.usd_per_bbl:.2f}/bbl")
+                parts.append(
+                    f"pipeline {leg.origin} -> {leg.destination} ${leg.usd_per_bbl:.2f}/bbl"
+                )
         chain = "; ".join(parts) or "same location"
         return f"{self.origin} -> {self.destination}: ${self.usd_per_bbl:.2f}/bbl ({chain})"
 
@@ -109,8 +112,9 @@ def sea_pairs() -> list[tuple[str, str]]:
     return pairs
 
 
-def _sea_leg(o: str, d: str, vessel: str | None, rates: RateCard,
-             options: RouteOptions) -> Leg | None:
+def _sea_leg(
+    o: str, d: str, vessel: str | None, rates: RateCard, options: RouteOptions
+) -> Leg | None:
     domestic = LOCATIONS[o].is_us and LOCATIONS[d].is_us
     if domestic:
         candidates: tuple[str, ...] = ("JonesAct",)
@@ -122,10 +126,19 @@ def _sea_leg(o: str, d: str, vessel: str | None, rates: RateCard,
     if not costs:
         return None
     best = min(costs, key=lambda c: c.usd_per_bbl)
-    return Leg("sea", o, d, best.usd_per_bbl, vessel=best.vessel,
-               distance_nm=best.distance_nm, voyage_days=best.total_days, route=best.route,
-               canals=best.canals, breakdown_usd_bbl=best.breakdown_usd_bbl,
-               note="Jones Act" if domestic else "")
+    return Leg(
+        "sea",
+        o,
+        d,
+        best.usd_per_bbl,
+        vessel=best.vessel,
+        distance_nm=best.distance_nm,
+        voyage_days=best.total_days,
+        route=best.route,
+        canals=best.canals,
+        breakdown_usd_bbl=best.breakdown_usd_bbl,
+        note="Jones Act" if domestic else "",
+    )
 
 
 _GRAPH_CACHE: dict[str, dict[str, list[Leg]]] = {}
@@ -141,16 +154,23 @@ def _graph(vessel: str | None, rates: RateCard, options: RouteOptions) -> dict[s
         if leg is not None:
             graph[o].append(leg)
     for p in PIPELINES:
-        graph[p.origin].append(Leg("pipeline", p.origin, p.destination, p.tariff_usd_bbl,
-                                   note=p.note))
+        graph[p.origin].append(
+            Leg("pipeline", p.origin, p.destination, p.tariff_usd_bbl, note=p.note)
+        )
     if len(_GRAPH_CACHE) > 64:
         _GRAPH_CACHE.clear()
     _GRAPH_CACHE[key] = graph
     return graph
 
 
-def quote(origin: str, destination: str, *, vessel: str | None = None,
-          rates: RateCard = DEFAULT_RATES, options: RouteOptions = DEFAULT_OPTIONS) -> FreightQuote:
+def quote(
+    origin: str,
+    destination: str,
+    *,
+    vessel: str | None = None,
+    rates: RateCard = DEFAULT_RATES,
+    options: RouteOptions = DEFAULT_OPTIONS,
+) -> FreightQuote:
     """Cheapest delivered freight from a loading point to a refinery region.
 
     ``vessel`` forces the class on foreign-flag sea legs ("VLCC", "Suezmax", "Aframax");
@@ -197,9 +217,14 @@ def quote(origin: str, destination: str, *, vessel: str | None = None,
     return FreightQuote(o, d, best[d], tuple(legs), rates.label)
 
 
-def freight_usd_per_bbl(origin: str, destination: str, *, vessel: str | None = None,
-                        rates: RateCard = DEFAULT_RATES,
-                        options: RouteOptions = DEFAULT_OPTIONS) -> float:
+def freight_usd_per_bbl(
+    origin: str,
+    destination: str,
+    *,
+    vessel: str | None = None,
+    rates: RateCard = DEFAULT_RATES,
+    options: RouteOptions = DEFAULT_OPTIONS,
+) -> float:
     """Delivered freight in USD/bbl. See :func:`quote`."""
     return quote(origin, destination, vessel=vessel, rates=rates, options=options).usd_per_bbl
 

@@ -48,8 +48,9 @@ def sea_routes(origin: str, destination: str) -> tuple[SeaRoute, ...]:
     return _distance_table().get((origin, destination), ())
 
 
-def pick_route(origin: str, destination: str, vessel: str,
-               options: RouteOptions = DEFAULT_OPTIONS) -> SeaRoute | None:
+def pick_route(
+    origin: str, destination: str, vessel: str, options: RouteOptions = DEFAULT_OPTIONS
+) -> SeaRoute | None:
     """Shortest stored route whose canals ``vessel`` may use, or None."""
     v = VESSELS[vessel]
     allowed = set()
@@ -88,8 +89,13 @@ class VoyageCost:
         return {k: v / self.cargo_bbl for k, v in self.cost_usd.items()}
 
 
-def voyage_cost(origin: str, destination: str, vessel: str, rates: RateCard,
-                options: RouteOptions = DEFAULT_OPTIONS) -> VoyageCost | None:
+def voyage_cost(
+    origin: str,
+    destination: str,
+    vessel: str,
+    rates: RateCard,
+    options: RouteOptions = DEFAULT_OPTIONS,
+) -> VoyageCost | None:
     """Cost one round-trip cargo, or None if the vessel cannot do the voyage."""
     o, d = LOCATIONS[origin], LOCATIONS[destination]
     if not (o.accepts(vessel) and d.accepts(vessel)):
@@ -109,8 +115,12 @@ def voyage_cost(origin: str, destination: str, vessel: str, rates: RateCard,
     canal_days = rates.canal_days * transits
     total_days = laden_days + ballast_days + port_days + canal_days
 
-    fuel_t = (v.fuel_laden_t_day * laden_days + v.fuel_ballast_t_day * ballast_days
-              + v.fuel_port_t_day * port_days + v.fuel_laden_t_day * canal_days)
+    fuel_t = (
+        v.fuel_laden_t_day * laden_days
+        + v.fuel_ballast_t_day * ballast_days
+        + v.fuel_port_t_day * port_days
+        + v.fuel_laden_t_day * canal_days
+    )
     toll_scale = 1.0 if rates.ballast_return else 0.6  # one-way laden share of round trip
     canal_usd = sum(rates.canal_toll_usd[c].get(vessel, 0.0) for c in route.canals) * toll_scale
 
@@ -121,5 +131,15 @@ def voyage_cost(origin: str, destination: str, vessel: str, rates: RateCard,
         "canal": canal_usd,
         "lightering": rates.lightering_usd_bbl * v.cargo_bbl if lighter else 0.0,
     }
-    return VoyageCost(origin, destination, vessel, route.route, route.distance_nm,
-                      route.canals, v.cargo_bbl, laden_days + ballast_days, total_days, cost)
+    return VoyageCost(
+        origin,
+        destination,
+        vessel,
+        route.route,
+        route.distance_nm,
+        route.canals,
+        v.cargo_bbl,
+        laden_days + ballast_days,
+        total_days,
+        cost,
+    )

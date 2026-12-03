@@ -28,11 +28,18 @@ from refinerylens.freight.__main__ import main as cli_main
 from refinerylens.freight.routing import sea_pairs
 from refinerylens.freight.voyage import pick_route, sea_routes, voyage_cost
 
-FOREIGN_SEA = ["guyana_liza", "brazil_santos", "nigeria_bonny", "angola_offshore",
-               "saudi_ras_tanura", "iraq_basrah"]
+FOREIGN_SEA = [
+    "guyana_liza",
+    "brazil_santos",
+    "nigeria_bonny",
+    "angola_offshore",
+    "saudi_ras_tanura",
+    "iraq_basrah",
+]
 
 
 # ---------------------------------------------------------------- distance table
+
 
 def test_every_sea_pair_has_all_three_routes():
     for o, d in sea_pairs():
@@ -48,13 +55,16 @@ def test_closing_canals_never_shortens_a_route():
         assert "suez" not in r["no_suez"].canals
 
 
-@pytest.mark.parametrize(("o", "d", "lo", "hi"), [
-    ("guyana_liza", "padd3_houston", 2_000, 3_000),
-    ("nigeria_bonny", "padd3_houston", 5_500, 6_800),
-    ("saudi_ras_tanura", "padd3_houston", 11_500, 13_000),   # via the Cape
-    ("brazil_santos", "padd1_ny_harbor", 4_500, 5_300),
-    ("padd3_houston", "padd5_la", 4_200, 4_800),            # via Panama
-])
+@pytest.mark.parametrize(
+    ("o", "d", "lo", "hi"),
+    [
+        ("guyana_liza", "padd3_houston", 2_000, 3_000),
+        ("nigeria_bonny", "padd3_houston", 5_500, 6_800),
+        ("saudi_ras_tanura", "padd3_houston", 11_500, 13_000),  # via the Cape
+        ("brazil_santos", "padd1_ny_harbor", 4_500, 5_300),
+        ("padd3_houston", "padd5_la", 4_200, 4_800),  # via Panama
+    ],
+)
 def test_distances_in_known_ranges(o, d, lo, hi):
     assert lo <= quote(o, d).distance_nm <= hi
 
@@ -68,6 +78,7 @@ def test_table_matches_searoute_when_installed():
 
 
 # ---------------------------------------------------------------- voyage costs
+
 
 def test_vlcc_cannot_use_suez_laden_or_panama():
     r = pick_route("saudi_ras_tanura", "padd3_houston", "VLCC")
@@ -94,8 +105,10 @@ def test_cost_breakdown_adds_up():
 
 def test_economies_of_scale_on_long_haul():
     rates = DEFAULT_RATES
-    costs = {v: voyage_cost("saudi_ras_tanura", "padd3_louisiana", v, rates).usd_per_bbl
-             for v in ("VLCC", "Suezmax", "Aframax")}
+    costs = {
+        v: voyage_cost("saudi_ras_tanura", "padd3_louisiana", v, rates).usd_per_bbl
+        for v in ("VLCC", "Suezmax", "Aframax")
+    }
     assert costs["VLCC"] < costs["Suezmax"] < costs["Aframax"]
 
 
@@ -128,14 +141,22 @@ def test_vessel_access_limits():
 
 
 def test_no_vlcc_lightering_option():
-    q = quote("nigeria_bonny", "padd3_houston",
-              options=RouteOptions(allow_vlcc_lightering=False))
+    q = quote("nigeria_bonny", "padd3_houston", options=RouteOptions(allow_vlcc_lightering=False))
     assert q.breakdown_usd_bbl.get("lightering", 0.0) == 0.0
-    assert voyage_cost("nigeria_bonny", "padd3_houston", "VLCC", DEFAULT_RATES,
-                       RouteOptions(allow_vlcc_lightering=False)) is None
+    assert (
+        voyage_cost(
+            "nigeria_bonny",
+            "padd3_houston",
+            "VLCC",
+            DEFAULT_RATES,
+            RouteOptions(allow_vlcc_lightering=False),
+        )
+        is None
+    )
 
 
 # ---------------------------------------------------------------- routing
+
 
 def test_every_origin_reaches_every_destination():
     for o in loading_ports():
@@ -195,6 +216,7 @@ def test_cli(capsys):
 
 # ---------------------------------------------------------------- engine adapter
 
+
 @dataclass
 class FakeAssay:
     name: str
@@ -211,26 +233,37 @@ class FakeRefinery:
 
 
 def test_destination_for_refinery_rules():
-    assert destination_for_refinery(FakeRefinery("x", freight_destination="loop")) == \
-        "padd3_louisiana"
-    assert destination_for_refinery(FakeRefinery("x", state="TX", city="Corpus Christi")) == \
-        "padd3_corpus"
-    assert destination_for_refinery(FakeRefinery("Motiva Port Arthur", state="TX")) == \
-        "padd3_beaumont"
-    assert destination_for_refinery(FakeRefinery("x", state="CA", city="Martinez")) == \
-        "padd5_sf_bay"
+    assert (
+        destination_for_refinery(FakeRefinery("x", freight_destination="loop")) == "padd3_louisiana"
+    )
+    assert (
+        destination_for_refinery(FakeRefinery("x", state="TX", city="Corpus Christi"))
+        == "padd3_corpus"
+    )
+    assert (
+        destination_for_refinery(FakeRefinery("Motiva Port Arthur", state="TX")) == "padd3_beaumont"
+    )
+    assert (
+        destination_for_refinery(FakeRefinery("x", state="CA", city="Martinez")) == "padd5_sf_bay"
+    )
     assert destination_for_refinery(FakeRefinery("x", state="NJ")) == "padd1_ny_harbor"
     assert destination_for_refinery({"name": "x", "padd": 4}) == "padd4_rockies"
     # A Richmond outside California does not map to San Francisco Bay.
-    assert destination_for_refinery(FakeRefinery("x", state="TX", city="Richmond")) == \
-        "padd3_houston"
+    assert (
+        destination_for_refinery(FakeRefinery("x", state="TX", city="Richmond")) == "padd3_houston"
+    )
     with pytest.raises(UnknownLocationError):
         destination_for_refinery(FakeRefinery("x"))
 
 
 def test_destination_for_padd():
     assert [destination_for_padd(p) for p in range(1, 6)] == [
-        "padd1_philadelphia", "padd2_chicago", "padd3_houston", "padd4_rockies", "padd5_la"]
+        "padd1_philadelphia",
+        "padd2_chicago",
+        "padd3_houston",
+        "padd4_rockies",
+        "padd5_la",
+    ]
     with pytest.raises(UnknownLocationError):
         destination_for_padd(9)
 
@@ -270,5 +303,6 @@ def test_freight_enters_netback_as_a_subtraction():
     f = fn(FakeAssay("Bonny Light", {"origin": "Nigeria"}), FakeRefinery("p", state="PA"))
     netback = gpw - opex - f
     assert 0 < f < 10
-    assert netback == pytest.approx(gpw - opex - quote("nigeria_bonny",
-                                                       "padd1_philadelphia").usd_per_bbl)
+    assert netback == pytest.approx(
+        gpw - opex - quote("nigeria_bonny", "padd1_philadelphia").usd_per_bbl
+    )

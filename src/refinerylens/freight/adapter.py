@@ -37,32 +37,58 @@ PADD_DEFAULT_DESTINATION: dict[int, str] = {
 
 STATE_DESTINATION: dict[str, str] = {
     # PADD 1
-    "NY": "padd1_ny_harbor", "NJ": "padd1_ny_harbor",
-    "PA": "padd1_philadelphia", "DE": "padd1_philadelphia",
+    "NY": "padd1_ny_harbor",
+    "NJ": "padd1_ny_harbor",
+    "PA": "padd1_philadelphia",
+    "DE": "padd1_philadelphia",
     # PADD 2
-    "OK": "padd2_midcon", "KS": "padd2_midcon",
-    "IL": "padd2_chicago", "IN": "padd2_chicago", "OH": "padd2_chicago",
-    "MI": "padd2_chicago", "MN": "padd2_chicago", "WI": "padd2_chicago",
-    "ND": "padd2_chicago", "TN": "padd2_chicago", "KY": "padd2_chicago",
+    "OK": "padd2_midcon",
+    "KS": "padd2_midcon",
+    "IL": "padd2_chicago",
+    "IN": "padd2_chicago",
+    "OH": "padd2_chicago",
+    "MI": "padd2_chicago",
+    "MN": "padd2_chicago",
+    "WI": "padd2_chicago",
+    "ND": "padd2_chicago",
+    "TN": "padd2_chicago",
+    "KY": "padd2_chicago",
     # PADD 3
-    "TX": "padd3_houston", "LA": "padd3_louisiana", "MS": "padd3_louisiana",
-    "AL": "padd3_louisiana", "NM": "padd3_houston", "AR": "padd3_louisiana",
+    "TX": "padd3_houston",
+    "LA": "padd3_louisiana",
+    "MS": "padd3_louisiana",
+    "AL": "padd3_louisiana",
+    "NM": "padd3_houston",
+    "AR": "padd3_louisiana",
     # PADD 4
-    "WY": "padd4_rockies", "CO": "padd4_rockies", "MT": "padd4_rockies",
-    "UT": "padd4_rockies", "ID": "padd4_rockies",
+    "WY": "padd4_rockies",
+    "CO": "padd4_rockies",
+    "MT": "padd4_rockies",
+    "UT": "padd4_rockies",
+    "ID": "padd4_rockies",
     # PADD 5
-    "CA": "padd5_la", "WA": "padd5_puget", "HI": "padd5_hawaii", "AK": "padd5_puget",
+    "CA": "padd5_la",
+    "WA": "padd5_puget",
+    "HI": "padd5_hawaii",
+    "AK": "padd5_puget",
 }
 
 # Substrings of a refinery's city or name that pick a more specific destination.
 CITY_HINTS: tuple[tuple[str, str], ...] = (
-    ("corpus christi", "padd3_corpus"), ("three rivers", "padd3_corpus"),
-    ("port arthur", "padd3_beaumont"), ("beaumont", "padd3_beaumont"),
-    ("lake charles", "padd3_beaumont"), ("sulphur", "padd3_beaumont"),
-    ("richmond", "padd5_sf_bay"), ("martinez", "padd5_sf_bay"),
-    ("benicia", "padd5_sf_bay"), ("rodeo", "padd5_sf_bay"),
-    ("anacortes", "padd5_puget"), ("ferndale", "padd5_puget"),
-    ("linden", "padd1_ny_harbor"), ("bayway", "padd1_ny_harbor"),
+    ("corpus christi", "padd3_corpus"),
+    ("three rivers", "padd3_corpus"),
+    ("port arthur", "padd3_beaumont"),
+    ("beaumont", "padd3_beaumont"),
+    ("lake charles", "padd3_beaumont"),
+    ("sulphur", "padd3_beaumont"),
+    ("richmond", "padd5_sf_bay"),
+    ("martinez", "padd5_sf_bay"),
+    ("benicia", "padd5_sf_bay"),
+    ("rodeo", "padd5_sf_bay"),
+    ("anacortes", "padd5_puget"),
+    ("ferndale", "padd5_puget"),
+    ("linden", "padd1_ny_harbor"),
+    ("bayway", "padd1_ny_harbor"),
 )
 
 COUNTRY_ORIGINS: dict[str, tuple[str, ...]] = {
@@ -75,8 +101,13 @@ COUNTRY_ORIGINS: dict[str, tuple[str, ...]] = {
     "iraq": ("iraq_basrah",),
     "canada": ("canada_hardisty",),
 }
-_COUNTRY_ALIASES = {"usa": "united states", "us": "united states", "u.s.": "united states",
-                    "ksa": "saudi arabia", "saudi": "saudi arabia"}
+_COUNTRY_ALIASES = {
+    "usa": "united states",
+    "us": "united states",
+    "u.s.": "united states",
+    "ksa": "saudi arabia",
+    "saudi": "saudi arabia",
+}
 
 
 def _get(obj: Any, name: str) -> Any:
@@ -109,8 +140,7 @@ def destination_for_refinery(refinery: Any) -> str:
     padd = _get(refinery, "padd")
     if padd is not None:
         return destination_for_padd(padd)
-    raise UnknownLocationError(f"Cannot place refinery {refinery!r}: no destination, state "
-                               "or PADD")
+    raise UnknownLocationError(f"Cannot place refinery {refinery!r}: no destination, state or PADD")
 
 
 def origins_for_country(country: str) -> tuple[str, ...]:
@@ -130,8 +160,9 @@ def origins_for_assay(assay: Any) -> tuple[str, ...]:
     country = meta.get("origin") if isinstance(meta, Mapping) else None
     if country:
         return origins_for_country(country)
-    raise UnknownLocationError(f"Assay {_get(assay, 'name') or assay!r} has no load_port or "
-                               "origin in meta")
+    raise UnknownLocationError(
+        f"Assay {_get(assay, 'name') or assay!r} has no load_port or origin in meta"
+    )
 
 
 def cheapest_quote(origins: Iterable[str], destination: str, **kw: Any) -> FreightQuote:
@@ -147,18 +178,31 @@ def cheapest_quote(origins: Iterable[str], destination: str, **kw: Any) -> Freig
     return min(quotes, key=lambda q: q.usd_per_bbl)
 
 
-def quote_for(assay: Any, refinery: Any, *, vessel: str | None = None,
-              rates: RateCard = DEFAULT_RATES,
-              options: RouteOptions = DEFAULT_OPTIONS) -> FreightQuote:
+def quote_for(
+    assay: Any,
+    refinery: Any,
+    *,
+    vessel: str | None = None,
+    rates: RateCard = DEFAULT_RATES,
+    options: RouteOptions = DEFAULT_OPTIONS,
+) -> FreightQuote:
     """Full freight quote for delivering ``assay`` to ``refinery``."""
-    return cheapest_quote(origins_for_assay(assay), destination_for_refinery(refinery),
-                          vessel=vessel, rates=rates, options=options)
+    return cheapest_quote(
+        origins_for_assay(assay),
+        destination_for_refinery(refinery),
+        vessel=vessel,
+        rates=rates,
+        options=options,
+    )
 
 
-def make_freight_fn(*, vessel: str | None = None, rates: RateCard = DEFAULT_RATES,
-                    options: RouteOptions = DEFAULT_OPTIONS,
-                    on_unknown: Literal["zero", "raise", "nan"] = "zero",
-                    ) -> Callable[[Any, Any], float]:
+def make_freight_fn(
+    *,
+    vessel: str | None = None,
+    rates: RateCard = DEFAULT_RATES,
+    options: RouteOptions = DEFAULT_OPTIONS,
+    on_unknown: Literal["zero", "raise", "nan"] = "zero",
+) -> Callable[[Any, Any], float]:
     """Build ``freight(assay, refinery) -> USD/bbl`` for the engine's rankings.
 
     ``on_unknown`` decides what happens when a crude's origin or a refinery's location
@@ -171,8 +215,9 @@ def make_freight_fn(*, vessel: str | None = None, rates: RateCard = DEFAULT_RATE
 
     def freight(assay: Any, refinery: Any) -> float:
         try:
-            return quote_for(assay, refinery, vessel=vessel, rates=rates,
-                             options=options).usd_per_bbl
+            return quote_for(
+                assay, refinery, vessel=vessel, rates=rates, options=options
+            ).usd_per_bbl
         except (UnknownLocationError, NoRouteError) as exc:
             if on_unknown == "raise":
                 raise
