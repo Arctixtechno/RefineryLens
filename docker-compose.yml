@@ -1,0 +1,15 @@
+services:
+  api:
+    build: .
+    image: refinerylens-api:latest
+    ports:
+      - "8000:8000"
+    environment:
+      # Comma-separated API keys. Leave empty to accept only the "dev-key" development key.
+      REFINERYLENS_API_KEYS: ${REFINERYLENS_API_KEYS:-}
+      # auto: use the core LP engine when present, else the demo engine. Or "core" / "stub".
+      REFINERYLENS_ENGINE: ${REFINERYLENS_ENGINE:-auto}
+      REFINERYLENS_CORS_ORIGINS: ${REFINERYLENS_CORS_ORIGINS:-}
+    volumes:
+      - ./data:/app/data:ro
+    restart: unless-stopped
