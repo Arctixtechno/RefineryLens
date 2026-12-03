@@ -1,229 +1,235 @@
 # Unit yields and shift vectors
 
 Each refinery is a network of process units. This page lists every unit the
-model can represent, what it does to its feed, and how its yields respond to
-feed quality.
+model represents, what it does to its feed, and the base and shift vectors
+it uses. The numbers are the ones in `src/refinerylens/refinery/units.py`.
 
-!!! note "Where the numbers live"
-    The coefficients below are **indicative literature ranges** (mainly
-    Gary, Handwerk and Kaiser, *Petroleum Refining: Technology and
-    Economics*) to explain the structure. The exact base and shift vectors
-    used in each solve are defined in the engine's refinery unit module and
-    are illustrative until calibrated against EIA regional yields (see
-    [Validation plan](../validation.md)).
+!!! note "Status of the numbers"
+    The coefficients are typical textbook values (Gary, Handwerk and Kaiser,
+    *Petroleum Refining: Technology and Economics*, and public FCC and coker
+    correlations), chosen to be directionally right. They have **not yet
+    been calibrated** against EIA regional yields (see
+    [Validation plan](../validation.md)). The code is authoritative. If it
+    changes, this page should follow.
+
+## Conventions
+
+- All yields are **mass fractions of feed**.
+- Each unit closes its own mass balance exactly (feed + hydrogen consumed +
+  purchased reactants = products) and its own sulfur balance (feed sulfur =
+  product sulfur + sulfur leaving as H2S). Every LP solution therefore
+  balances by construction, and the tests check this as well.
+- Sulfur removed leaves as H2S, which is 94.1 wt% sulfur (32.06 / 34.08).
+- Product streams are **segregated by feed**. FCC gasoline made from VGO is a
+  different stream from FCC gasoline made from coker gasoil, each with its
+  own properties (see [Delta-base LP](delta-base-lp.md)).
 
 ## Unit list
 
-Canonical unit names match the EIA capacity ingest and the engine.
-
-| Unit (`unit`) | Process | Typical feed | Main products | EIA capacity basis |
+| Unit (`unit`) | Process | Accepted feeds | Main products | Variable opex |
 |---|---|---|---|---|
-| `cdu` | Atmospheric distillation | Crude | Straight-run cuts, atmospheric residue | b/cd |
-| `vdu` | Vacuum distillation | Atmospheric residue | VGO, vacuum residue | b/cd |
-| `nht` | Naphtha hydrotreater | Heavy naphtha | Sweet naphtha | b/sd |
-| `reformer` | Catalytic reforming | Sweet heavy naphtha | Reformate, H2, LPG | b/sd |
-| `isomerization` | C5/C6 isomerisation | Light naphtha | Isomerate | b/sd |
-| `kero_ht` | Kerosene hydrotreater | Kerosene | Jet / kerosene | b/sd |
-| `diesel_ht` | Diesel hydrotreater | Diesel, LCO, coker gasoil | ULSD | b/sd |
-| `gasoil_ht` | Gasoil / FCC feed hydrotreater | VGO, atmospheric gasoil | Pretreated FCC feed | b/sd |
-| `fcc` | Fluid catalytic cracking | VGO (± atmospheric residue) | FCC gasoline, LCO, LPG olefins, slurry, coke | b/sd |
-| `hydrocracker` | Hydrocracking | VGO, coker gasoil | Naphtha, jet, diesel | b/sd |
-| `coker` | Delayed coking | Vacuum residue | Coker naphtha, coker gasoil, gas, coke | b/sd |
-| `alkylation` | Alkylation | C3/C4 olefins + isobutane | Alkylate | b/sd of product |
-| `hydrogen` | Steam methane reforming | Natural gas | H2 | MMcf/d |
-| `sulfur` | Sulfur recovery (Claus) | H2S | Elemental sulfur | long t/d |
+| `cdu` | Atmospheric distillation | Crude | Straight-run cuts, atmospheric residue | $0.60/bbl |
+| `vdu` | Vacuum distillation | `atm_residue` | `vgo`, `vacuum_residue` | $0.40/bbl |
+| `nht` | Naphtha hydrotreater | `light_naphtha`, `heavy_naphtha`, `coker_naphtha` | `ln_treated`, `hn_treated` | $0.50/bbl |
+| `reformer` | Catalytic reforming | `hn_treated`, `hck_heavy_naphtha` | `reformate`, H2, LPG, fuel gas | $1.50/bbl |
+| `isomerization` | C5/C6 isomerisation | `ln_treated`, `hck_light_naphtha` | `isomerate` | $1.00/bbl |
+| `kero_ht` | Kerosene hydrotreater | `kerosene` | `kero_treated` | $0.60/bbl |
+| `diesel_ht` | Diesel hydrotreater | `kerosene`, `diesel`, `atm_gasoil`, `fcc_lco`, `coker_lgo` | `ulsd_component` | $0.90/bbl |
+| `fcc` | Fluid catalytic cracking | `atm_gasoil`, `vgo`, `coker_hgo`, `hck_uco` | FCC gasoline, olefins, LPG, LCO, slurry, coke | $2.00/bbl |
+| `hydrocracker` | Hydrocracking | `atm_gasoil`, `vgo`, `coker_hgo`, `fcc_lco` | Naphthas, jet, diesel, unconverted oil | $2.50/bbl |
+| `coker` | Delayed coking | `vacuum_residue` | Coker naphtha, LGO, HGO, gas, petcoke | $2.00/bbl |
+| `alkylation` | Alkylation | `fcc_olefins` + purchased isobutane | `alkylate` | $3.00/bbl of alkylate |
+| `hydrogen` | Steam methane reforming | Natural gas | H2 | $60/t H2 + gas |
+| `sulfur` | Sulfur recovery (Claus) | H2S | Elemental sulfur | $30/t S |
 
-EIA reports CDU in barrels per calendar day (b/cd) and downstream units in
-barrels per stream day (b/sd). The engine converts stream-day capacity to a
-calendar-day basis with an on-stream factor.
+Capacities are b/d of feed, except alkylation (b/d of alkylate), the
+hydrogen plant (MMcf/d, at 2.41 t H2 per MMcf) and sulfur recovery (short
+tons per day). A refinery without a unit cannot route anything to it. If a
+unit would make H2S and the refinery has no SRU, that unit is left out of
+the network.
+
+There is no separate FCC feed hydrotreater (`gasoil_ht`) in v1. FCC
+gasoline is assumed to be post-treated to gasoline-pool sulfur, as explained
+below.
 
 ## Distillation: `cdu` and `vdu`
 
 Distillation has no shift vectors. Yields come straight from the crude's
-pseudo-components cut at the standard TBP cut points (see
+pseudo-components, cut at the standard TBP cut points (see
 [Crude characterisation](crude-characterisation.md)):
 
-- CDU makes `lpg`, `light_naphtha`, `heavy_naphtha`, `kerosene`, `diesel`,
-  `atm_gasoil` and atmospheric residue (370 °C+).
-- VDU splits atmospheric residue into `vgo` (370 to 565 °C) and
-  `vacuum_residue` (565 °C+).
+- The CDU makes `lpg`, `light_naphtha`, `heavy_naphtha`, `kerosene`,
+  `diesel`, `atm_gasoil` and `atm_residue` (370 °C+).
+- The VDU splits `atm_residue` into `vgo` (370 to 565 °C) and
+  `vacuum_residue` (565 °C+), using the same assay.
 
-A refinery without a VDU (topping and most hydroskimming plants) sells its
-atmospheric residue as fuel oil or as feedstock.
+A refinery without a VDU sells atmospheric residue into the fuel oil or
+residue pools.
 
-## Naphtha hydrotreater and reformer
+## Hydrotreaters: `nht`, `kero_ht`, `diesel_ht`
 
-The naphtha hydrotreater removes sulfur and nitrogen that would poison the
-reformer catalyst. Yield is close to 100 wt%, with a small hydrogen
-consumption.
+All three use one hydrotreating model. Given hydrogen consumption \(h\)
+(t per t feed), light ends \(\ell\), feed sulfur \(s_{\text{in}}\) and
+product sulfur target \(s_{\text{out}}\) (mass fractions), the liquid yield
+\(L\) and H2S make follow from the mass and sulfur balances:
+
+\[
+L = \frac{1 + h - \ell - s_{\text{in}}/0.941}{1 - s_{\text{out}}/0.941},
+\qquad
+\text{H}_2\text{S} = \frac{s_{\text{in}} - L\,s_{\text{out}}}{0.941}.
+\]
+
+Hydrogen consumption is linear in feed sulfur \(S\) (wt%), which is how the
+delta-base shift appears for these units:
+
+| Unit | Feed | \(h\) (t H2 / t feed) | Product S | Light ends | Property changes |
+|---|---|---|---|---|---|
+| `nht` | Light naphtha | \(0.0005 + 0.0010\,S\) | 0.5 ppm | 0.3% | RVP set to 12 psi |
+| `nht` | Heavy naphtha | \(0.0010 + 0.0012\,S\) | 0.5 ppm | 0.5% | RVP 2 psi |
+| `nht` | Coker naphtha | \(0.0070 + 0.0012\,S\) (olefin saturation) | 0.5 ppm | 0.5% | RON 55, N+2A 40 |
+| `kero_ht` | Kerosene | \(0.0005 + 0.0012\,S\) | 10 ppm | 0.5% | Smoke point +1 mm, SG × 0.995 |
+| `diesel_ht` | Distillates, LCO, coker LGO | \(0.0010 + 0.0020\,S + 0.0002\max(0, 45 - \text{CI})\) | 8 ppm | 1.5% | Cetane index up, SG × 0.99 |
+
+In the diesel hydrotreater, cetane index improves by
+\(0.2\,(45 - \text{CI})\) for feeds below 45 (aromatic saturation, which
+matters most for LCO at CI ≈ 22) and by 1 otherwise. The extra hydrogen term
+charges for the same saturation.
+
+## Catalytic reformer: `reformer`
 
 The reformer converts naphthenes and paraffins to aromatics, raising octane
-and producing hydrogen. Its C5+ reformate yield falls as severity (target
-RON) rises and rises with feed naphthenes (N) and aromatics (A). A common
-feed descriptor is \(N + 2A\) (vol%):
-
-\[
-Y_{\text{reformate}}^{\text{vol}} = Y^{\text{base}}
-+ \delta_{N+2A}\,\big((N+2A) - (N+2A)^{\text{base}}\big),
-\]
-
-| Quantity | Indicative value |
-|---|---|
-| C5+ reformate yield at RON 98, N+2A ≈ 55 | ≈ 80 to 84 vol% |
-| \(\delta_{N+2A}\) | ≈ +0.3 to +0.5 vol% per vol% |
-| Hydrogen make | ≈ 1,000 to 1,500 scf/bbl feed (≈ 2 to 3 wt%) |
-| Reformate RON | 95 to 102 (severity mode) |
-
-Severity is modelled as discrete **operating modes** (for example RON 95,
-98, 102), each a separate set of yield columns, and the LP chooses the mix.
-That keeps the octane–yield trade-off linear.
-
-## Isomerisation
-
-Converts normal C5/C6 paraffins in light naphtha to branched isomers.
-Isomerate yield ≈ 97 to 99 vol%, RON ≈ 82 to 87 depending on recycle. It
-removes the low-octane light naphtha problem in gasoline pools and reduces
-benzene precursors. No shift vectors in v1.
-
-## Middle distillate hydrotreaters: `kero_ht`, `diesel_ht`
-
-Hydrotreaters remove sulfur to meet jet (3,000 ppm max) and ULSD (15 ppm max)
-limits. Liquid yield is ≈ 99 to 101 vol% (small volume swell). Hydrogen
-consumption is linear in sulfur removed, plus a base term for olefin and
-aromatic saturation:
-
-\[
-\eta_u = \eta_u^{0} + \eta_u^{S}\,\big(S_{\text{feed}} - S_{\text{product}}\big)
-+ \eta_u^{\text{arom}}\,\chi_{\text{cracked}},
-\]
-
-where \(\chi_{\text{cracked}}\) is the fraction of cracked stocks (LCO,
-coker gasoil) in the feed, which carry far more aromatics and olefins than
-straight-run material. Indicative ULSD hydrogen use is 300 to 600 scf/bbl
-for straight-run diesel and 800 to 1,500 scf/bbl for LCO.
-
-Sulfur removed leaves as H2S and becomes load on the sulfur recovery unit.
-
-## Gasoil hydrotreater (FCC pretreat): `gasoil_ht`
-
-Pretreating FCC feed removes sulfur, nitrogen and metals and saturates
-aromatics. It improves FCC conversion and lowers FCC gasoline sulfur, so the
-pretreated stream carries better properties into the FCC shift vectors. The
-hydrogen term has the same form as above.
-
-## Fluid catalytic cracking: `fcc`
-
-The FCC cracks VGO into gasoline-range material, LPG olefins and light cycle
-oil (LCO). It is the unit where feed quality matters most, and where the
-delta-base shift vectors do the most work.
-
-### Base yields (indicative, clean VGO, ≈ 75 vol% conversion)
-
-| Product | wt% of feed | vol% of feed |
-|---|---|---|
-| Dry gas (C2−, H2S) | 3 – 4 | – |
-| C3/C4 (incl. olefins to alkylation) | 14 – 18 | 25 – 30 |
-| FCC gasoline (C5–220 °C) | 45 – 50 | 55 – 60 |
-| LCO (220–345 °C) | 15 – 20 | 15 – 20 |
-| Slurry / decant oil (345 °C+) | 5 – 8 | 5 – 7 |
-| Coke (burned in regenerator) | 4.5 – 6 | – |
-| **Volume gain** | | **≈ +8 to +12%** |
-
-Conversion is defined as 100 minus the LCO and slurry volume yields.
-
-### Shift vectors
-
-| Feed property | Effect | Indicative magnitude |
-|---|---|---|
-| CCR (wt%) | Coke ↑, conversion ↓ | coke +0.6 to +0.8 wt% per wt% CCR; conversion −1.5 to −2.5 vol% |
-| Ni + V (ppm) | Hydrogen and coke ↑ (dehydrogenation), gasoline ↓ | small per ppm, material above ≈ 10 ppm |
-| API gravity | Conversion ↑ with lighter feed | ≈ +0.5 to +1.0 vol% conversion per °API |
-| Basic nitrogen (ppm) | Neutralises acid sites, conversion ↓ | ≈ −1 vol% per 300 to 500 ppm |
-| K factor | Paraffinic feed cracks more easily | conversion ↑ with \(K_W\) |
-
-Each row redistributes yield among products so the column sums to zero on a
-mass basis. The coke make is fixed by the regenerator heat balance in a real
-unit; in the LP it is a yield that also counts as refinery fuel.
-
-FCC gasoline carries RON ≈ 91 to 93 and most of the sulfur in the gasoline
-pool, which is why FCC naphtha post-treating (or pretreating the feed) is
-what makes Tier 3 gasoline sulfur feasible.
-
-## Hydrocracking: `hydrocracker`
-
-The hydrocracker converts VGO and cracked gasoils to naphtha, jet and diesel
-over a high-pressure hydrogen atmosphere. Products are sulfur-free and the
-jet and diesel are high quality (high smoke point, high cetane).
-
-| Quantity | Indicative value |
-|---|---|
-| Conversion (per pass to 370 °C−) | 60 to 100% |
-| Hydrogen consumption | 1,500 to 2,500 scf/bbl (≈ 2.5 to 4 wt%) |
-| Volume gain | ≈ +15 to +25% |
-| Product split at max-distillate | naphtha 15–25, jet 25–35, diesel 30–45 vol% |
-
-Shift vectors raise hydrogen use and lower conversion with feed nitrogen and
-CCR. As with the reformer, max-naphtha and max-distillate operation can be
-modelled as two modes.
-
-## Delayed coking: `coker`
-
-The coker thermally cracks vacuum residue into gas, naphtha, gasoil and
-petroleum coke. Its yields are, to a good approximation, **linear in feed
-Conradson carbon**, so the delta-base form is exact. The classic
-correlations for delayed coking (wt% of feed) are:
+and making hydrogen. The shift variable is the feed's \(N + 2A\) (naphthenes
+plus twice aromatics, vol%), with a base of 50:
 
 \[
 \begin{aligned}
-Y_{\text{coke}} &= 1.6\,\text{CCR} \\
+Y_{\text{reformate}} &= \operatorname{clip}\big(0.80 + 0.0030\,(N{+}2A - 50),\ 0.68,\ 0.92\big) \\
+Y_{\text{H}_2} &= \operatorname{clip}\big(0.026 + 0.00020\,(N{+}2A - 50),\ 0.015,\ 0.040\big) \\
+Y_{\text{LPG}} &= 0.6\,(1 - Y_{\text{reformate}} - Y_{\text{H}_2}),\qquad
+Y_{\text{fuel gas}} = 0.4\,(1 - Y_{\text{reformate}} - Y_{\text{H}_2})
+\end{aligned}
+\]
+
+Reformate is RON 98 and RVP 4.5 psi, with SG = min(1.07 × feed SG, 0.84).
+v1 runs a single severity. Several severity modes (for example RON 95, 98
+and 102) would be a natural extension.
+
+## Isomerisation: `isomerization`
+
+Isomerate yield is about 97 wt% (RON 87, RVP 13 psi). The rest is LPG and
+fuel gas, and hydrogen use is 0.4 wt% of feed. There are no shift vectors.
+
+## Fluid catalytic cracking: `fcc`
+
+The FCC is where feed quality matters most. The model uses three shift
+variables:
+
+- **Watson K** (\(K_W\), base 11.9). Paraffinic feeds crack more easily. The
+  conversion shift is \(d_c = \operatorname{clip}(0.05\,(K_W - 11.9),\ -0.15,\ 0.10)\).
+- **CCR above 0.5 wt%**: \(d_{\text{CCR}} = \max(\text{CCR} - 0.5, 0)\).
+- **Ni + V above 1 ppm**: \(d_{\text{met}} = \max(\text{Ni+V} - 1, 0)\).
+
+| Product | Base (wt%) | per unit \(d_c\) | per wt% \(d_{\text{CCR}}\) | per ppm \(d_{\text{met}}\) | Key properties |
+|---|---|---|---|---|---|
+| Fuel gas | 3.5 | +5 | – | +0.03 | – |
+| FCC olefins (C3=/C4=) | 10.2 | +15 | – | – | to alkylation |
+| LPG | 6.8 | +10 | – | – | – |
+| FCC gasoline | 48.0 | +60 | −0.5 | −0.06 | RON 92, RVP 7 psi |
+| LCO | 16.0 | −55 | −0.15 | – | CI 22, cloud −10 °C |
+| Slurry | 9.5 | −45 | −0.15 | – | SG 1.05, 150 cSt |
+| Coke (burned) | 5.5 | +10 | +0.8 | +0.03 | – |
+
+The raw yields are then rescaled so that mass closes exactly once H2S is
+accounted for. Feed sulfur is split as follows: about 25% to LCO, 20% to
+slurry, 8% to coke, a token share to gasoline, and the rest to H2S. The
+gasoline share is \(0.0008 \times Y_{\text{gasoline}}\), about 0.04% of feed
+sulfur, which stands in for the gasoline post-treater that US refiners run to meet
+Tier 3.
+
+**Feed limits.** Blended FCC feed must have CCR ≤ 2.5 wt% and Ni+V ≤ 10 ppm.
+These are linear constraints, because each stream's quality is a constant.
+
+FCC coke is burned in the regenerator to supply heat, so it goes to a
+"burned" outlet with no value.
+
+## Hydrocracking: `hydrocracker`
+
+Hydrogen consumption is the shift variable. It rises with feed sulfur and
+with aromaticity (low \(K_W\)):
+
+\[
+h = \operatorname{clip}\big(0.022 + 0.004\,S + 0.006\,(12.0 - K_W),\ 0.015,\ 0.045\big).
+\]
+
+| Product | Base (wt%) | Key properties |
+|---|---|---|
+| Fuel gas | 2.5 | – |
+| LPG | 4.0 | – |
+| Light naphtha | 7.0 | RON 75, to isomerisation or gasoline |
+| Heavy naphtha | 15.0 | N+2A 55, to reformer |
+| Jet | 22.0 | Smoke point 28 mm, freeze −50 °C |
+| Diesel | 28.0 | CI 58, cloud −15 °C |
+| Unconverted oil (UCO) | 20.0 | \(K_W\) 12.6, excellent FCC feed |
+
+Yields are rescaled to close the mass balance including the hydrogen
+consumed, which produces the volume gain typical of hydrocracking. All
+products carry about 10 ppm sulfur. **Feed limits:** CCR ≤ 1.5 wt% and
+Ni+V ≤ 3 ppm.
+
+## Delayed coking: `coker`
+
+Coker yields are close to linear in feed Conradson carbon, so the
+delta-base form is exact. The model uses the classic delayed-coking
+correlations (wt% of feed):
+
+\[
+\begin{aligned}
+Y_{\text{coke}} &= \operatorname{clip}(1.6\,\text{CCR},\ 10,\ 45) \\
 Y_{\text{gas}\,(C_4^-)} &= 7.8 + 0.144\,\text{CCR} \\
 Y_{\text{naphtha}} &= 11.29 + 0.343\,\text{CCR} \\
 Y_{\text{gasoil}} &= 100 - Y_{\text{coke}} - Y_{\text{gas}} - Y_{\text{naphtha}}
 \end{aligned}
 \]
 
-For a vacuum residue with CCR = 20 wt%, that gives coke ≈ 32 wt%, gas ≈ 10.7
-wt%, naphtha ≈ 18.2 wt% and gasoil ≈ 39.1 wt%.
+Gas is split 60/40 between fuel gas and LPG, and gasoil 45/55 between light
+(LGO, to the diesel hydrotreater) and heavy (HGO, to FCC or hydrocracker).
+Feed sulfur goes 35% to coke, 23% to HGO, 12% to LGO and 5% to naphtha,
+with the remaining 25% leaving as H2S. Feed metals report to the coke.
 
-In delta-base form the base vector is evaluated at a reference CCR and the
-shift vector per wt% CCR is \((+1.6,\ +0.144,\ +0.343,\ -2.087)\), which sums
-to zero. Feed sulfur partitions between coke (a large share), gas (as H2S)
-and liquids, and feed metals report almost entirely to coke.
+For a vacuum residue with CCR = 20 wt%, the correlations give coke ≈ 32 wt%,
+gas ≈ 10.7 wt%, naphtha ≈ 18.2 wt% and gasoil ≈ 39.1 wt%. Per wt% of CCR,
+the shift vector is \((+1.6,\ +0.144,\ +0.343,\ -2.087)\), which sums to
+zero.
 
-Coker naphtha and gasoil are olefinic and high in nitrogen, so they must be
-hydrotreated before blending or further processing.
+Coker naphtha must go through the naphtha hydrotreater (it is olefinic and
+high in nitrogen), and coker LGO through the diesel hydrotreater, before
+either can be blended.
 
-## Alkylation
+## Alkylation: `alkylation`
 
-Alkylation combines C3/C4 olefins (mainly from the FCC) with isobutane to
-make alkylate, a high-octane (RON ≈ 93 to 96), zero-aromatic, low-RVP
-gasoline component.
-
-| Quantity | Indicative value |
-|---|---|
-| Alkylate per volume of C4 olefin | ≈ 1.7 to 1.8 vol |
-| Isobutane consumed per volume of olefin | ≈ 1.1 to 1.2 vol |
-
-Isobutane from the crude and FCC is used first; any shortfall is purchased
-(\(i_{\text{buy}}\) in the objective).
+One tonne of FCC olefins plus 1.1 t of purchased isobutane makes 2.0 t of
+alkylate (RON 95, RVP 4.5 psi), 0.08 t of LPG and 0.02 t of fuel gas.
+Capacity and opex are counted on alkylate output. The isobutane is bought at
+the deck's isobutane price.
 
 ## Hydrogen plant: `hydrogen`
 
-Steam methane reforming makes hydrogen from natural gas when the reformer's
-hydrogen is not enough. In the LP it is a capacity-limited supply priced at
-the natural gas cost plus variable opex. Capacity is reported by EIA in
-million standard cubic feet per day.
+Hydrogen from the reformer is used first. Any shortfall comes from the
+hydrogen plant, capped at its capacity, at a cost of
+\(156\ \text{MMBtu/t} \times P_{\text{NG}} + \$60/\text{t}\). Surplus
+hydrogen is vented to fuel gas and credited at fuel gas value.
 
 ## Sulfur recovery: `sulfur`
 
-Claus units with tail-gas treatment convert H2S from hydrotreaters, the FCC
-and the coker into elemental sulfur at ≈ 99 to 99.9% recovery. SRU capacity
-(long tons per day, converted to t/d) caps the total sulfur the refinery can
-remove, which in turn caps how sour a crude it can run.
+All H2S must go to the SRU, since there is no other outlet. SRU capacity
+(short tons of sulfur per day) therefore caps how much sulfur the refinery
+can remove, and that caps how sour a crude it can run. Recovered sulfur is
+sold at the deck price less $30/t SRU opex.
 
-## Refinery fuel and losses
+## Refinery fuel
 
-Every unit burns fuel in proportion to throughput, expressed as fuel oil
-equivalent (FOE). Typical total refinery fuel is 4 to 8 wt% of crude for a
-complex refinery and less for simple ones. FCC coke, dry gas and coker gas
-are burned first; natural gas makes up the rest.
+v1 does not model each unit's fuel consumption explicitly. Fuel gas made by
+the units is credited at its natural gas equivalent value
+(\(47\ \text{MMBtu/t} \times P_{\text{NG}}\)), and unit fuel cost is treated
+as part of variable opex. An explicit fuel balance, with fuel use
+proportional to throughput, is listed as later work.

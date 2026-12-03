@@ -26,25 +26,29 @@ crude:
 \text{NB}_{c,r} = \text{GPW}_{c,r} - \text{OPEX}_r(c) - \text{Freight}_{c \to r}.
 \]
 
-In the engine, with all terms per barrel of crude:
+In the engine (`model/run.py`), with all terms per barrel of crude:
 
 \[
 \text{NB}_{c,r} =
-\frac{\displaystyle \sum_g P_g z_g \;-\; \sum_u \text{opex}_u F_u
-\;-\; P_{\text{NG}} n_{\text{buy}} \;-\; P_{iC4} i_{\text{buy}}}
-{\text{crude rate, bbl/d}}
-\;-\; \text{freight}_{c\to r}.
+\frac{\text{revenue} - \text{opex}}{\text{crude rate, b/d}}
+\;-\; \text{freight}_{c\to r},
 \]
 
-- **Variable opex** covers catalysts, chemicals, utilities and power that
-  scale with throughput. Fixed costs (labour, maintenance, capital) do not
-  change which crude is best and are left out.
-- **Purchased natural gas** covers fuel and hydrogen-plant feed not met by
-  internal fuel gas and reformer hydrogen.
-- **Purchased isobutane** covers alkylation demand beyond internal supply.
-- **Freight** is a per-barrel input, zero by default. The freight module,
-  when present, supplies it per origin and destination, and the engine
-  subtracts it as a plain $/bbl figure.
+where
+
+- **revenue** is product sales at deck prices, plus sulfur net of $30/t SRU
+  opex, plus fuel gas and vented hydrogen credited at natural gas value
+  (47 MMBtu/t). The residue pool is discounted $15/t per wt% sulfur.
+- **opex** is variable unit opex ($/bbl of feed per unit, plus $0.60/bbl at
+  the CDU), plus hydrogen plant cost (156 MMBtu/t × natural gas price +
+  $60/t), plus purchased isobutane for alkylation. Fixed costs (labour,
+  maintenance, capital) do not change which crude is best, and are left
+  out.
+- **freight** is a plain $/bbl input, zero by default. The freight module,
+  when used, resolves it per origin and destination before the run.
+
+GPW in the engine is revenue divided by the crude rate, so netback = GPW −
+opex per barrel − freight.
 
 Netback is the most the refinery could pay for the crude, delivered, and
 still cover variable costs.
@@ -95,17 +99,33 @@ the heavy residue" or "ULSD sulfur binds").
 
 There are two ways to ask what a crude is worth to a refinery.
 
-| | Full-run (v1) | Marginal (later) |
+| | Full-run (rankings, value matrix) | Incremental (slate tool) |
 |---|---|---|
-| Question | What if the refinery ran *only* this crude? | What is one more barrel worth on top of the current slate? |
-| How | Fix the crude at CDU capacity and solve | Solve the base slate, add a small increment \(\Delta x_c\), re-solve |
-| Value | \(\text{NB}_{c,r}\) | \(\partial Z / \partial x_c \approx \Delta Z / \Delta x_c\) |
-| Strength | Simple, stable, comparable across refineries | Closer to how a trader prices a cargo |
-| Weakness | Overstates the effect of extreme crudes | Needs a realistic base slate per refinery |
+| Question | What if the refinery ran *only* this crude? | What could the refinery pay for some of this crude on top of its current slate? |
+| How | Fix the crude at CDU capacity and solve | Solve the current slate, swap in an increment of the candidate, re-solve |
+| Value | \(\Delta V_{c,r} = \text{NB}_{c,r} - \text{NB}_{\text{WTI},r}\) | Breakeven price against the slate (below) |
+| Strength | Simple, stable, comparable across refineries | Closer to how a refinery prices a cargo |
+| Weakness | Overstates the effect of extreme crudes | Needs a realistic current slate per refinery |
 
-v1 uses full-run valuation because the base slate of each refinery is not
-public. Marginal valuation follows once regional crude slates are calibrated
-from EIA data.
+Rankings and the value matrix use full-run valuation, because no refinery's
+actual slate is public. The incremental method is in
+`model/slate.py::incremental_values`. Given a current slate \(\{x_b\}\)
+(total \(X\) b/d) and what the refinery pays for it (average
+\(\bar P_{\text{slate}}\)), it replaces a fraction \(\phi\) (default 10%) of
+the slate, pro rata, with candidate \(c\), and computes
+
+\[
+P^{\ast}_{c} = \bar P_{\text{slate}} + \frac{Z(\text{slate with } c) - Z(\text{slate})}{\phi X},
+\]
+
+which is the most the refinery could pay for \(c\) and keep the same
+margin. If market prices are supplied, the advantage is
+\(P^{\ast}_c - P^{\text{market}}_c\). A candidate that would push the
+blend's TAN or sulfur over the refinery's limit is flagged.
+
+`optimise_slate` goes further and lets the LP choose the whole slate at
+given crude prices (benchmark plus differential), within optional minimum
+and maximum rates.
 
 ## Shadow prices
 
@@ -116,7 +136,9 @@ optimal margin per unit relaxation of the constraint:
 \lambda_i = \frac{\partial Z^{\ast}}{\partial b_i},
 \]
 
-where \(b_i\) is the right-hand side of constraint \(i\).
+where \(b_i\) is the right-hand side of constraint \(i\). The engine reports
+capacity duals per unit, spec duals per pool spec, and the dual of the
+hydrogen balance as the marginal value of hydrogen ($/t).
 
 ### Unit capacity
 
@@ -128,7 +150,12 @@ For the capacity row of unit \(u\),
 \]
 
 It answers: *what is one more barrel per day of FCC (or coker, or
-hydrocracker) capacity worth to this refinery on this crude?* By
+hydrocracker) capacity worth to this refinery on this crude?* The
+shadow-price explorer also annualises it as $ million per year per
+1,000 b/d of extra capacity (\(\lambda_u \times 1000 \times 365 / 10^6\)). SRU
+shadow prices are per short ton per day. The hydrogen plant's capacity is a
+variable bound rather than a constraint row, so its value shows up in the
+hydrogen-balance dual instead. By
 complementary slackness, \(\lambda_u = 0\) whenever unit \(u\) has spare
 capacity. A large \(\lambda_u\) marks the bottleneck that limits the crude's
 value, and a unit outage scenario tests the same idea from the other side.
@@ -157,12 +184,22 @@ hydrogen; on the sulfur recovery limit, the marginal cost of sulfur removal.
 
 ## Price scenarios
 
-A price scenario changes one or more product prices (for example, raise the
-ULSD price by $5/bbl), re-solves every crude–refinery pair and reports the
-change in \(\Delta V_{c,r}\). Crudes rich in the product that rose gain value
+A price scenario (`model/scenarios.py::price_scenario`) changes one or more
+deck prices additively (for example `{"ulsd": +5}`), re-solves every
+crude–refinery pair and reports both the change in \(\Delta V_{c,r}\)
+(`delta`, which crudes gain *relative to WTI*) and the change in absolute
+netback (`netback_delta`). Crudes rich in the product that rose gain value
 relative to WTI, and refineries able to make more of it gain most. Because
 the LP re-optimises, the response includes routing changes, not just the
 direct yield effect.
+
+## Unit outages
+
+`unit_outage` removes one unit from one refinery and re-solves. In the
+outage case, values are measured against WTI run at the *same crippled*
+refinery. So `delta` shows how each crude's value relative to WTI changes,
+and `netback_delta` shows the absolute hit. Crudes that relied on the lost
+unit (for example, heavy crudes on a coker) fall furthest.
 
 !!! warning "Not trading advice"
     Netbacks, values and shadow prices are model estimates built on

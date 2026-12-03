@@ -65,15 +65,16 @@ m\;[\text{t/d}] = Q\;[\text{b/d}] \times 0.158987\;\frac{\text{m}^3}{\text{bbl}}
 
 ## Pseudo-components
 
-Rather than storing only eight cuts, the engine splits each crude into about
-75 narrow-boiling **pseudo-components** along its TBP curve. Each
-pseudo-component \(i\) has a boiling range \([T_i^{lo}, T_i^{hi}]\), a volume
-fraction \(v_i\), a mass fraction \(w_i\) and its own properties.
+Rather than storing only eight cuts, the engine (`crude/assay.py`) splits
+each crude into about 70 narrow-boiling **pseudo-components** on a fixed
+temperature grid: −50 to 20 °C, then 10 °C slices from 20 to 700 °C, then
+wider slices to 900 °C. Each pseudo-component \(i\) has a boiling range
+\([T_i^{lo}, T_i^{hi}]\), a volume fraction \(v_i\) and its own properties:
+SG, RON, N+2A, sulfur, nitrogen, TAN, Ni+V, CCR and viscosity at 50 °C.
 
-The TBP curve (cumulative volume % distilled against temperature) is built
-from the assay cut points using monotone interpolation, so the curve never
-folds back on itself. Pseudo-component properties are interpolated from the
-cut properties placed at each cut's mid-volume point.
+A publisher's assay is mapped onto this grid. Slices that straddle a grid
+edge are split by linear interpolation along the TBP curve (cumulative
+volume % distilled against temperature).
 
 Working with pseudo-components makes three operations exact sums instead of
 approximations:
@@ -109,13 +110,22 @@ linearly.
 
 | Property | Basis | Rule |
 |---|---|---|
-| SG | Volume | Linear |
-| RON | Volume | Linear (blending octane numbers can replace RON later) |
+| SG, RON, N+2A | Volume | Linear |
 | Sulfur, nitrogen, TAN, Ni+V, CCR | Mass | Linear |
-| Viscosity | Mass | Refutas viscosity blending number (VBN) |
-| Cetane index | – | Recomputed with ASTM D976 from blended density and mid-boiling point |
-| Smoke point, freeze point, cloud point, pour point | Volume | Approximate correlations through blending indices |
-| RVP | Volume | Blending index \(RVP^{1.25}\) |
+| Viscosity at 50 °C | Mass | Refutas viscosity blending number (VBN) |
+| API, Watson K | – | Derived from the cut's SG and mid-boiling point |
+| Cetane index | – | ASTM D976 from the cut's density and mid-boiling point (diesel range) |
+| Smoke point, freeze point | – | Correlations in mid-boiling point and Watson K (jet range) |
+| Cloud point | – | Correlation in mid-boiling point and Watson K (diesel range) |
+
+The mid-boiling point of a cut is the temperature at 50% of the cut's
+volume. Cetane index and cloud point are computed only for cuts with a
+mid-boiling point between 170 and 400 °C, and smoke and freeze point only
+between 130 and 300 °C. Outside those ranges they are left empty.
+
+When cuts are later **blended in product pools**, RVP and cold-flow
+properties go through blending indices (below), because they do not blend
+linearly.
 
 A volume-basis linear property \(q\) of a mixture of components \(i\) is
 
@@ -147,20 +157,40 @@ with kinematic viscosity \(\nu\) in cSt at a common temperature.
 where \(D\) is density at 15 °C in g/mL and \(B\) is the mid-boiling
 temperature (50% distilled) in °C.
 
-### Cold-flow and volatility indices
+### Cold-flow and distillate property correlations
 
-Pour, cloud and freeze points are blended through a power-law index of
-absolute temperature, of the general form
+Smoke, freeze and cloud points come from simple correlations in the cut's
+mid-boiling point \(T_{50}\) (°C) and Watson K:
 
 \[
-I_i = \left(\frac{T_i + 273.15}{T_{\text{ref}}}\right)^{1/\beta},
+\begin{aligned}
+\text{SP [mm]} &= \operatorname{clip}\big(24 + 12\,(K_W - 11.8) - 0.04\,(T_{50} - 200),\ 5,\ 45\big) \\
+\text{FP [°C]} &= -47 + 0.30\,(T_{50} - 200) + 8\,(K_W - 11.8) \\
+\text{CP [°C]} &= -12 + 0.25\,(T_{50} - 290) + 10\,(K_W - 11.8)
+\end{aligned}
+\]
+
+Heavier and more paraffinic cuts are waxier, so their freeze and cloud
+points rise. More aromatic cuts (low \(K_W\)) smoke more, so their smoke
+point falls. Straight-run naphtha RON and N+2A are estimated in the same way
+from boiling point and \(K_W\). When a publisher reports these properties
+directly, the measured value should replace the estimate. These
+correlations are among the weaker parts of the model; see
+[Limitations](../reference/limitations.md).
+
+### Blending indices
+
+Pour, cloud and freeze points blend by volume through a power-law index of
+absolute temperature (exponent \(1/0.08 = 12.5\)):
+
+\[
+I = \left(\frac{1.8\,(T + 273.15)}{1000}\right)^{12.5},
 \qquad
 I_{\text{mix}} = \sum_i v_i I_i,
 \]
 
-with an exponent \(\beta\) fitted per property. RVP uses
-\(I = RVP^{1.25}\). These are approximations and are among the weaker parts
-of the model; see [Limitations](../reference/limitations.md).
+with \(T\) in °C, so that \(1.8(T + 273.15)\) is the temperature in °R. RVP
+blends by volume through \(I = RVP^{1.25}\).
 
 ## Whole-crude screening properties
 
@@ -177,27 +207,43 @@ A useful characterisation factor for paraffinicity is the Watson K factor,
 K_W = \frac{T_b^{1/3}}{SG},
 \]
 
-with \(T_b\) the mean average boiling point in °R. Paraffinic stocks have
+with \(T_b\) the boiling point in °R (the engine uses the cut's
+mid-boiling point). Paraffinic stocks have
 \(K_W \approx 12.5\) to 13; naphthenic and aromatic stocks are lower.
 
 ## Synthetic assays
 
 New grades often have no published assay, only API gravity and sulfur (and
-sometimes pour point or TAN). The **new-grade estimator** builds a synthetic
-assay by regression on the assay library:
+sometimes TAN or pour point). The **new-grade estimator**
+(`crude/synthetic.py`) has two methods.
 
-1. For each cut \(k\), fit volume yield against whole-crude API and sulfur,
+**Correlation method** (`generate_assay`, the default). This builds a full
+pseudo-component assay from API and sulfur alone:
+
+1. The TBP curve is a Weibull distribution in temperature (shape 1.6,
+   origin −40 °C). Its 50% point falls as API rises:
    \[
-   \hat v_k = a_k + b_k\,\text{API} + c_k\,S_{\text{crude}},
+   V(T) = 1 - \exp\!\left[-\left(\frac{T + 40}{\eta}\right)^{1.6}\right],
+   \qquad \eta = \frac{T_{50} + 40}{(\ln 2)^{1/1.6}} .
    \]
-   then clip at zero and renormalise so \(\sum_k \hat v_k = 100\).
-2. Distribute sulfur across cuts with library-average sulfur distribution
-   ratios \(r_k = S_k / S_{\text{crude}}\), scaled so the mass balance on
-   sulfur closes to the stated whole-crude sulfur.
-3. Estimate cut gravities from a library regression on API, then rescale so
-   the volume-weighted SG matches the stated whole-crude SG.
-4. Fill other properties (CCR, metals, nitrogen) from library regressions on
-   residue yield and API, and flag them as estimated.
+2. Slice SG follows from a constant Watson K, solved so that the whole
+   crude matches the stated API.
+3. Sulfur, nitrogen, metals, CCR and acids are distributed with shapes that
+   match real crudes. Sulfur and nitrogen rise with boiling point, metals
+   and CCR sit in the vacuum residue, and naphthenic acids peak in the
+   diesel and VGO range. Each is scaled so the whole crude matches the
+   stated value.
 
-Synthetic assays are clearly marked in all outputs, and their results carry
+**Regression method** (`estimate_from_library`). This regresses standard-cut
+yields, densities and sulfur distribution on API and sulfur across the
+assay library, for example
+\[
+\hat v_k = a_k + b_k\,\text{API} + c_k\,S_{\text{crude}},
+\]
+renormalises the yields to 100%, and rebuilds a full assay from the
+predicted cut table. Once real publisher assays are loaded, this is the
+spec's "synthetic assay by regression on the library".
+
+Both methods are approximations. Synthetic assays are labelled in all
+outputs (for example "Uganda Lake Albert (est.)"), and their results carry
 wider uncertainty than those of measured assays.

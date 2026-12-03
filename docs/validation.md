@@ -22,13 +22,16 @@ Run on every solve, in the test suite and in production:
 
 \[
 \varepsilon_{\text{mass}} =
-\frac{\left| x_c - \sum_g z_g - \text{fuel} - \text{losses} \right|}{x_c}
+\frac{\left| (m_{\text{crude}} + H + I) - \sum_{\text{outlets}} m \right|}{m_{\text{crude}}}
 \le 0.005,
 \]
 
-and likewise for sulfur (crude sulfur against product, coke, fuel and SRU
-sulfur) and hydrogen (crude and purchased hydrogen against products and
-consumption). A failed check blocks the run from rankings and fails CI.
+where \(H\) is hydrogen made and \(I\) isobutane bought, and the outlets are
+every pool, the regenerator (FCC coke burned) and vented hydrogen. The same
+check applies to sulfur (crude sulfur against product, coke and SRU sulfur)
+and hydrogen (crude and purchased hydrogen against products and
+consumption). The closures are reported with every run, and the test suite
+fails if any exceeds the tolerance.
 
 ## 2. Regional yields
 
@@ -158,6 +161,27 @@ includes fuel oil, coke and opex.
 Send a short pack (archetype yields, a value matrix and three worked
 examples) to three to five refinery planners or process engineers. Log
 every correction with the change made and its effect on the checks above.
+
+## Implementation status
+
+The checks live in `src/refinerylens/model/validation.py` and
+`model/run.py`. Some parts of the plan above are built and some are still
+to do.
+
+| Item | Status |
+|---|---|
+| Balance closure (mass, sulfur, hydrogen within 0.5%) | Built: `check_balances` runs on every solve and is covered by tests |
+| Regional yields against EIA PADD yields (±3 pp) | Built: `regional_yields` takes an EIA yields frame |
+| Buyer recall @10 per grade | Built: `imports_hit_rate` reports actual buyers, hits, hit rate and a per-grade pass (> 50%) |
+| Facility-to-refinery matching | Ingest layer (`imports.refinery_id`, nullable) |
+| Grade inference from country, API and sulfur | To do: `imports_hit_rate` currently expects a `grade` column that already names a library crude |
+| Volume recall, precision @10, mean buyer rank | To do |
+| Baselines (random, capacity, port PADD, complexity) | To do |
+| Margin trend against the 3-2-1 crack | To do |
+| Held-out test period | To do once real EIA data is loaded |
+
+With the illustrative data in the repository, the validation numbers mean
+nothing. The checks exist so they run as soon as real EIA tables are loaded.
 
 ## Reporting
 
