@@ -70,6 +70,25 @@ class Service:
                 return r
         raise NotFound(f"Unknown refinery '{refinery_id}'.")
 
+    def units(self) -> list[str]:
+        seen: dict[str, None] = {}
+        for r in self.refineries():
+            seen.update(dict.fromkeys(r.capacities_bpd))
+        return list(seen)
+
+    def archetypes(self) -> list[str]:
+        return list(dict.fromkeys(r.archetype for r in self.refineries()))
+
+    def _check_units(self, units) -> None:
+        known = set(self.units())
+        bad = sorted(set(units) - known)
+        if bad:
+            raise BadInput(f"Unknown unit(s) {bad}. Known units: {sorted(known)}.")
+
+    def _check_archetype(self, archetype: str | None) -> None:
+        if archetype and archetype not in self.archetypes():
+            raise BadInput(f"Unknown archetype '{archetype}'. Known: {self.archetypes()}.")
+
     def prices(self, inputs: s.PriceInputs | None = None) -> dict[str, float]:
         deck = self.engine.default_prices()
         if inputs is None:
@@ -117,28 +136,40 @@ class Service:
         if bench is None:
             return out, None, None
         vvb = round(out.netback - bench.netback, 2)
-        bench_price = prices.get(f"crude:{self.engine.benchmark_crude_id}")
+        bench_price = prices.get(self.engine.benchmark_price_key)
         breakeven = round(bench_price + vvb, 2) if bench_price is not None else None
         return out, vvb, breakeven
 
     def run(self, req: s.RunRequest) -> s.RunResponse:
         crude, ref = self.crude(req.crude_id), self.refinery(req.refinery_id)
         prices = self.prices(req)
+        self._check_units(req.outages)
         outages = frozenset(req.outages)
         out, vvb, breakeven = self._valued(crude, ref, prices, outages)
         bench = self._benchmark(ref, prices, outages) if out.feasible else None
         rate = ref.crude_capacity_bpd
         realised = {**prices, **out.realised_prices}
-        yields = [
-            s.ProductYield(
-                product=p,
-                vol_frac=v,
-                bpd=round(v * rate, 1),
-                price=realised.get(p, 0.0),
-                revenue_per_bbl_crude=round(v * realised.get(p, 0.0), 2),
+        products = sorted(
+            set(out.yields_vol) | set(out.product_revenue),
+            key=lambda p: (
+                -out.product_revenue.get(p, out.yields_vol.get(p, 0) * realised.get(p, 0))
+            ),
+        )
+        yields = []
+        for p in products:
+            v = out.yields_vol.get(p, 0.0)
+            rev = out.product_revenue.get(p, v * realised.get(p, 0.0))
+            yields.append(
+                s.ProductYield(
+                    product=p,
+                    vol_frac=v,
+                    wt_frac=out.yields_wt.get(p),
+                    bpd=round(v * rate, 1),
+                    # realised $/bbl of product; deck price where volume isn't tracked
+                    price=round(rev / v, 2) if v > 1e-6 else realised.get(p, 0.0),
+                    revenue_per_bbl_crude=round(rev, 2),
+                )
             )
-            for p, v in sorted(out.yields_vol.items(), key=lambda kv: -kv[1])
-        ]
         return s.RunResponse(
             crude_id=crude.id,
             crude_name=crude.name,
@@ -162,6 +193,7 @@ class Service:
 
     # ------------------------------------------------------------- rankings
     def _filter_refineries(self, archetype=None, padd=None, ids=None) -> list[Refinery]:
+        self._check_archetype(archetype)
         refs = self.refineries()
         if ids is not None:
             refs = [self.refinery(i) for i in ids]
@@ -304,9 +336,11 @@ class Service:
         refs = self._filter_refineries(ids=req.refinery_ids)
         base_prices = self.prices()
         scen_prices = self.prices(req)
+        self._check_units([o.unit for o in req.outages])
         for o in req.outages:
             if o.refinery_id:
                 self.refinery(o.refinery_id)  # 404 on unknown ids
+            self._check_archetype(o.archetype)
 
         def outages_for(ref: Refinery) -> frozenset[str]:
             return frozenset(

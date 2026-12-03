@@ -132,14 +132,14 @@ DEMO_REFINERIES = [
         vdu=220,
         nht=90,
         reformer=80,
-        isom=20,
-        kht=50,
-        dht=130,
+        isomerization=20,
+        kero_ht=50,
+        diesel_ht=130,
         fcc=130,
         coker=90,
-        alky=30,
-        h2_plant=1,
-        sru=1,
+        alkylation=30,
+        hydrogen=1,
+        sulfur=1,
     ),
     _ref(
         "gc-hydrocrack-a",
@@ -153,13 +153,13 @@ DEMO_REFINERIES = [
         vdu=130,
         nht=60,
         reformer=50,
-        isom=15,
-        kht=40,
-        dht=80,
+        isomerization=15,
+        kero_ht=40,
+        diesel_ht=80,
         hydrocracker=70,
         coker=45,
-        h2_plant=1,
-        sru=1,
+        hydrogen=1,
+        sulfur=1,
     ),
     _ref(
         "gc-fcc-a",
@@ -173,12 +173,12 @@ DEMO_REFINERIES = [
         vdu=70,
         nht=40,
         reformer=35,
-        isom=8,
-        kht=20,
-        dht=45,
+        isomerization=8,
+        kero_ht=20,
+        diesel_ht=45,
         fcc=55,
-        alky=12,
-        sru=1,
+        alkylation=12,
+        sulfur=1,
     ),
     _ref(
         "mw-deep-a",
@@ -192,14 +192,14 @@ DEMO_REFINERIES = [
         vdu=170,
         nht=70,
         reformer=60,
-        isom=12,
-        kht=30,
-        dht=100,
+        isomerization=12,
+        kero_ht=30,
+        diesel_ht=100,
         fcc=90,
         coker=75,
-        alky=20,
-        h2_plant=1,
-        sru=1,
+        alkylation=20,
+        hydrogen=1,
+        sulfur=1,
     ),
     _ref(
         "mw-fcc-a",
@@ -213,11 +213,11 @@ DEMO_REFINERIES = [
         vdu=55,
         nht=35,
         reformer=30,
-        kht=15,
-        dht=40,
+        kero_ht=15,
+        diesel_ht=40,
         fcc=45,
-        alky=10,
-        sru=1,
+        alkylation=10,
+        sulfur=1,
     ),
     _ref(
         "ec-fcc-a",
@@ -231,12 +231,12 @@ DEMO_REFINERIES = [
         vdu=80,
         nht=45,
         reformer=40,
-        isom=10,
-        kht=25,
-        dht=50,
+        isomerization=10,
+        kero_ht=25,
+        diesel_ht=50,
         fcc=70,
-        alky=14,
-        sru=1,
+        alkylation=14,
+        sulfur=1,
     ),
     _ref(
         "rm-hydroskim-a",
@@ -249,8 +249,8 @@ DEMO_REFINERIES = [
         cdu=30,
         nht=8,
         reformer=7,
-        kht=5,
-        dht=9,
+        kero_ht=5,
+        diesel_ht=9,
     ),
     _ref(
         "wc-deep-a",
@@ -264,15 +264,15 @@ DEMO_REFINERIES = [
         vdu=140,
         nht=60,
         reformer=50,
-        isom=10,
-        kht=45,
-        dht=70,
+        isomerization=10,
+        kero_ht=45,
+        diesel_ht=70,
         fcc=70,
         hydrocracker=30,
         coker=60,
-        alky=12,
-        h2_plant=1,
-        sru=1,
+        alkylation=12,
+        hydrogen=1,
+        sulfur=1,
     ),
     _ref("ak-topping-a", "Alaska Topping A (demo)", "topping", 5, "AK", 0.3, 1.0, cdu=20),
     _ref(
@@ -287,11 +287,11 @@ DEMO_REFINERIES = [
         vdu=70,
         nht=35,
         reformer=30,
-        kht=30,
-        dht=40,
+        kero_ht=30,
+        diesel_ht=40,
         hydrocracker=45,
-        h2_plant=1,
-        sru=1,
+        hydrogen=1,
+        sulfur=1,
     ),
 ]
 
@@ -305,7 +305,7 @@ DEFAULT_PRICES = {
     "vgo": 74.0,
     "fuel_oil": 60.0,
     "coke": 10.0,
-    "crude:wti-cushing": 74.0,
+    "wti": 74.0,
 }
 
 # $/bbl of crude, by (origin, PADD). Unlisted pairs use FREIGHT_DEFAULT.
@@ -330,9 +330,9 @@ FREIGHT_DEFAULT = 4.0
 UNIT_OPEX = {  # $/bbl of unit feed
     "vdu": 0.5,
     "reformer": 2.5,
-    "isom": 1.5,
-    "kht": 1.0,
-    "dht": 1.5,
+    "isomerization": 1.5,
+    "kero_ht": 1.0,
+    "diesel_ht": 1.5,
     "fcc": 3.0,
     "hydrocracker": 5.0,
     "coker": 2.5,
@@ -342,6 +342,7 @@ UNIT_OPEX = {  # $/bbl of unit feed
 class StubEngine:
     name = "stub"
     benchmark_crude_id = "wti-cushing"
+    benchmark_price_key = "wti"
 
     def __init__(self) -> None:
         self._crudes = list(DEMO_CRUDES)
@@ -419,8 +420,8 @@ class StubEngine:
 
         # Light naphtha: isomerise, else blend partly to gasoline if there is a reformer.
         ln = cut["light_naphtha"]
-        isom = min(ln, frac("isom"))
-        feed["isom"] = isom
+        isom = min(ln, frac("isomerization"))
+        feed["isomerization"] = isom
         y["gasoline"] += 0.97 * isom
         y["lpg"] += 0.02 * isom
         rest = ln - isom
@@ -447,10 +448,10 @@ class StubEngine:
         )
 
         # Distillates share the diesel hydrotreater.
-        dht_room = frac("dht")
+        dht_room = frac("diesel_ht")
         kero = cut["kerosene"]
-        jet = min(kero, frac("kht"))
-        feed["kht"] = jet
+        jet = min(kero, frac("kero_ht"))
+        feed["kero_ht"] = jet
         y["jet"] += jet
         kero_rest = kero - jet
 
@@ -460,7 +461,7 @@ class StubEngine:
             nonlocal dht_room, untreated
             treated = min(vol, dht_room)
             dht_room -= treated
-            feed["dht"] = feed.get("dht", 0.0) + treated
+            feed["diesel_ht"] = feed.get("diesel_ht", 0.0) + treated
             y["ulsd"] += 0.98 * treated
             y["hs_gasoil"] += vol - treated
             untreated += vol - treated
@@ -510,7 +511,7 @@ class StubEngine:
         feed["fcc"] = fcc
         # Delta-base style shift: conversion falls as feed CCR rises above 3 wt%.
         conv = max(0.6, 1 - 0.03 * max(0.0, crude.ccr_wt - 3))
-        alky = 0.12 if frac("alky") > 0 else 0.0
+        alky = 0.12 if frac("alkylation") > 0 else 0.0
         y["gasoline"] += (0.58 * conv + alky) * fcc
         y["lpg"] += (0.20 * conv - alky) * fcc
         to_ulsd(0.18 * fcc)
@@ -526,9 +527,9 @@ class StubEngine:
         if frac("fcc") > 0:
             bind("fcc", gasoil, fcc_value, p["vgo"], "Surplus gasoil sold as VGO")
         y["vgo"] += gasoil
-        if frac("dht") > 0:
+        if frac("diesel_ht") > 0:
             bind(
-                "dht",
+                "diesel_ht",
                 untreated,
                 0.98 * p["ulsd"] - 1.5,
                 p["hs_gasoil"],

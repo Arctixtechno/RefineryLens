@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from refinerylens.api import schemas as s
 from refinerylens.api.auth import require_api_key
-from refinerylens.api.engine import ARCHETYPES
 from refinerylens.api.service import Service, crude_out, refinery_out
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_api_key)])
@@ -50,8 +49,14 @@ def get_refinery(refinery_id: str, svc: Svc) -> s.RefineryOut:
 
 
 @router.get("/archetypes", response_model=list[str], tags=["catalogue"])
-def list_archetypes() -> list[str]:
-    return list(ARCHETYPES)
+def list_archetypes(svc: Svc) -> list[str]:
+    return svc.archetypes()
+
+
+@router.get("/units", response_model=list[str], tags=["catalogue"])
+def list_units(svc: Svc) -> list[str]:
+    """Process unit ids, as used for outages and capacities."""
+    return svc.units()
 
 
 @router.get("/prices", response_model=s.PriceDeckOut, tags=["catalogue"])

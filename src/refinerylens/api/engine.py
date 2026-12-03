@@ -28,25 +28,6 @@ from typing import Protocol, runtime_checkable
 
 log = logging.getLogger(__name__)
 
-UNITS = (
-    "cdu",
-    "vdu",
-    "nht",
-    "reformer",
-    "isom",
-    "kht",
-    "dht",
-    "fcc",
-    "fcc_pretreater",
-    "hydrocracker",
-    "coker",
-    "alky",
-    "h2_plant",
-    "sru",
-)
-
-ARCHETYPES = ("topping", "hydroskimming", "fcc", "fcc_coker", "hydrocracking")
-
 
 @dataclass(frozen=True)
 class Crude:
@@ -102,12 +83,18 @@ class RunOutcome:
     notes: list[str] = field(default_factory=list)
     # Realised $/bbl per product where it differs from the deck (e.g. sulfur discounts).
     realised_prices: dict[str, float] = field(default_factory=dict)
+    # $/bbl of crude earned by each product, when the engine reports it directly
+    # (needed for products priced per tonne).
+    product_revenue: dict[str, float] = field(default_factory=dict)
+    # Product yields as wt fraction of crude, when known.
+    yields_wt: dict[str, float] = field(default_factory=dict)
 
 
 @runtime_checkable
 class EngineBackend(Protocol):
     name: str
     benchmark_crude_id: str
+    benchmark_price_key: str  # key of the benchmark crude's price in default_prices()
 
     def list_crudes(self) -> list[Crude]: ...
 

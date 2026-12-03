@@ -6,7 +6,11 @@ Built against the interfaces the core engine announced:
 * ``crude.synthetic.synthetic_assay(api, sulfur_wt, name=...) -> Assay``
 * ``refinery.library.load_refineries() -> dict[str, Refinery]``
 * ``model.prices.default_prices() -> PriceDeck`` with ``.prices`` and ``.shocked(changes)``
-* ``model.run.run_crude(assay, refinery, prices=None, freight_usd_per_bbl=0.0) -> RunResult``
+* ``model.run.run_crude(assay, refinery, prices=None, freight_usd_per_bbl=0.0,
+  enforce_limits=True) -> RunResult``
+
+Like ``model.ranking``, the benchmark crude is solved with ``enforce_limits=False``
+so it can be valued at every refinery and values vs benchmark stay comparable.
 
 Importing this module raises ``ImportError`` until those modules exist, which
 makes :func:`refinerylens.api.engine.get_engine` fall back to the demo engine.
@@ -17,17 +21,18 @@ the core changes shape, fix the ``_pick`` calls here and nothing else.
 from __future__ import annotations
 
 import dataclasses
+import math
 import re
 from typing import Any
 
 from refinerylens.api.engine import Constraint, Crude, Refinery, RunOutcome
-from refinerylens.crude.library import load_crudes  # ImportError here => demo engine
+from refinerylens.crude.library import BENCHMARK, load_crudes  # ImportError => demo engine
 from refinerylens.crude.synthetic import synthetic_assay
 from refinerylens.model.prices import default_prices
 from refinerylens.model.run import run_crude
 from refinerylens.refinery.library import load_refineries
 
-BENCHMARK_NAME = "WTI Cushing"
+BENCHMARK_PRICE_KEY = "wti"
 
 
 def slug(name: str) -> str:
@@ -41,6 +46,14 @@ def _pick(obj: Any, *names: str, default: Any = None) -> Any:
         if not isinstance(obj, dict) and hasattr(obj, n):
             return getattr(obj, n)
     return default
+
+
+def _num(x: Any) -> float:
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return 0.0
+    return v if math.isfinite(v) else 0.0
 
 
 def _rows(df: Any) -> list[dict]:
@@ -69,7 +82,8 @@ class CoreAdapter:
             self._refs[rid] = r
             self._refineries.append(self._to_refinery(rid, r))
         self._deck = default_prices()
-        self.benchmark_crude_id = slug(BENCHMARK_NAME)
+        self.benchmark_crude_id = slug(BENCHMARK)
+        self.benchmark_price_key = BENCHMARK_PRICE_KEY
 
     # ------------------------------------------------------------ mapping
     def _to_crude(self, name: str, assay: Any, synthetic: bool = False) -> Crude:
@@ -121,11 +135,7 @@ class CoreAdapter:
         return list(self._refineries)
 
     def default_prices(self) -> dict[str, float]:
-        prices = {k: float(v) for k, v in self._deck.prices.items()}
-        bench = prices.get(BENCHMARK_NAME)
-        if bench is not None:
-            prices.setdefault(f"crude:{self.benchmark_crude_id}", bench)
-        return prices
+        return {k: float(v) for k, v in self._deck.prices.items()}
 
     def _deck_for(self, prices: dict[str, float]) -> Any:
         base = self._deck.prices
@@ -148,46 +158,57 @@ class CoreAdapter:
         outages: frozenset[str] = frozenset(),
     ) -> RunOutcome:
         ref = self._refs[refinery.id]
-        if outages:
-            units = {k: (0.0 if k in outages else v) for k, v in ref.units.items()}
-            ref = dataclasses.replace(ref, units=units)
-        res = run_crude(self._assays[crude.id], ref, prices=self._deck_for(prices))
+        for unit in sorted(outages):
+            ref = ref.without(unit)
+        res = run_crude(
+            self._assays[crude.id],
+            ref,
+            prices=self._deck_for(prices),
+            enforce_limits=crude.id != self.benchmark_crude_id,
+        )
 
-        yields = {}
-        for row in _rows(_pick(res, "products")):
-            prod = _pick(row, "product", "name")
-            frac = _pick(row, "vol_frac", "yield_vol_frac")
-            if frac is None:
-                pct = _pick(row, "vol_pct", "yield_vol_pct")
-                frac = pct / 100 if pct is not None else None
-            if prod is not None and frac is not None:
-                yields[str(prod)] = round(float(frac), 4)
+        yields_vol: dict[str, float] = {}
+        yields_wt: dict[str, float] = {}
+        revenue: dict[str, float] = {}
+        for row in _rows(res.products):
+            prod = str(row["product"])
+            if prod == "burned":
+                continue
+            vol = float(row.get("vol_pct_crude") or 0.0) / 100
+            wt = float(row.get("wt_pct_crude") or 0.0) / 100
+            rev = float(row.get("usd_per_bbl_crude") or 0.0)
+            if vol > 1e-6:
+                yields_vol[prod] = yields_vol.get(prod, 0.0) + round(vol, 4)
+            if wt > 1e-6:
+                yields_wt[prod] = yields_wt.get(prod, 0.0) + round(wt, 4)
+            if abs(rev) > 1e-6:
+                revenue[prod] = revenue.get(prod, 0.0) + rev
 
+        shadow = {
+            str(row["unit"]): float(row["shadow_usd_per_unit"])
+            for row in _rows(res.units)
+            if row.get("shadow_usd_per_unit")
+        }
         constraints = []
-        shadow = {}
-        for row in _rows(_pick(res, "units")):
-            sp = _pick(row, "shadow_usd_per_bbl")
-            if sp:
-                shadow[str(row.get("unit"))] = float(sp)
-        for b in _pick(res, "binding", default=[]) or []:
-            unit = str(b).replace("_capacity", "")
-            constraints.append(
-                Constraint(name=str(b), detail=str(b), shadow_price=shadow.get(unit))
-            )
+        for cid, label in zip(res.binding_ids, res.binding, strict=False):
+            sp = shadow.get(cid[: -len("_capacity")]) if cid.endswith("_capacity") else None
+            constraints.append(Constraint(name=cid, detail=label, shadow_price=sp))
 
         feasible = bool(res.feasible)
         return RunOutcome(
             crude_id=crude.id,
             refinery_id=refinery.id,
             feasible=feasible,
-            yields_vol=yields,
-            gross_product_worth=round(float(_pick(res, "gpw_usd_bbl", default=0.0) or 0.0), 2),
-            opex=round(float(_pick(res, "opex_usd_bbl", default=0.0) or 0.0), 2),
-            freight=round(float(_pick(res, "freight_usd_bbl", default=0.0) or 0.0), 2),
-            netback=round(float(_pick(res, "netback_usd_bbl", default=0.0) or 0.0), 2),
+            yields_vol=yields_vol,
+            yields_wt=yields_wt,
+            product_revenue={k: round(v, 2) for k, v in revenue.items()},
+            gross_product_worth=round(_num(res.gpw_usd_bbl), 2),
+            opex=round(_num(res.opex_usd_bbl), 2),
+            freight=round(_num(res.freight_usd_per_bbl), 2),
+            netback=round(_num(res.netback_usd_bbl), 2),
             binding_constraints=constraints,
-            infeasible_reason=None if feasible else _pick(res, "reason_infeasible"),
-            notes=list(_pick(res, "reasons", default=[]) or []),
+            infeasible_reason=None if feasible else res.reason_infeasible,
+            notes=list(res.reasons or []),
         )
 
 

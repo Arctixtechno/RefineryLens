@@ -6,10 +6,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from refinerylens.api.engine import ARCHETYPES, UNITS
-
-Unit = Literal[UNITS]  # type: ignore[valid-type]
-Archetype = Literal[ARCHETYPES]  # type: ignore[valid-type]
+# Unit and archetype ids are validated against the live engine in the service layer,
+# so the API follows whatever the engine's refinery data defines.
+Unit = str
+Archetype = str
 
 DISCLAIMER = (
     "Directional model output for analysis only. Not investment advice; "
@@ -101,6 +101,7 @@ class RunRequest(PriceInputs):
 class ProductYield(_Model):
     product: str
     vol_frac: float
+    wt_frac: float | None = None
     bpd: float
     price: float
     revenue_per_bbl_crude: float
