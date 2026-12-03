@@ -129,3 +129,40 @@ def test_synthetic_assay_flags_illustrative():
 
 def test_api_sg_roundtrip():
     assert sg_to_api(api_to_sg(31.4)) == pytest.approx(31.4)
+
+
+def test_cut_table_missing_gas_density_is_filled():
+    src = CRUDES["Mars"].cuts()
+    dens = src["sg"].to_list()
+    dens[0] = None
+    table = pl.DataFrame(
+        {
+            "cut": src["cut"],
+            "tbp_start_c": [None, *src["t_lo"].to_list()[1:]],
+            "tbp_end_c": [*src["t_hi"].to_list()[:-1], None],
+            "yield_vol": 100 * src["vol_frac"],
+            "yield_wt": 100 * src["wt_frac"],
+            "density": dens,
+            "sulfur_wt": src["sulfur_wt"],
+        }
+    )
+    a = assay_from_cut_table(table, "Mars no gas density")
+    assert np.isfinite(a.api) and np.isfinite(a.sulfur_wt)
+    assert a.api == pytest.approx(CRUDES["Mars"].api, abs=0.05)
+
+
+def test_cut_table_missing_heavy_density_raises():
+    src = CRUDES["Mars"].cuts()
+    dens = src["sg"].to_list()
+    dens[-1] = None
+    table = pl.DataFrame(
+        {
+            "cut": src["cut"],
+            "tbp_start_c": src["t_lo"],
+            "tbp_end_c": src["t_hi"],
+            "yield_vol": 100 * src["vol_frac"],
+            "density": dens,
+        }
+    )
+    with pytest.raises(ValueError, match="no density"):
+        assay_from_cut_table(table, "bad")

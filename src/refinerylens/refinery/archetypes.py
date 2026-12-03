@@ -75,8 +75,8 @@ ARCHETYPES: dict[str, dict] = {
     },
     "hydrocracking": {
         "label": "Hydrocracking",
-        "description": "Hydrocracker (with coker) makes jet and ULSD from gasoil; "
-        "a distillate-heavy slate.",
+        "description": "Hydrocracker (with coker and a smaller FCC) makes jet and ULSD "
+        "from gasoil; a distillate-heavy slate.",
         "units": {
             "cdu": 1.0,
             "vdu": 0.50,
@@ -85,9 +85,11 @@ ARCHETYPES: dict[str, dict] = {
             "isomerization": 0.05,
             "kero_ht": 0.10,
             "diesel_ht": 0.25,
-            "hydrocracker": 0.30,
+            "hydrocracker": 0.25,
+            "fcc": 0.15,
+            "alkylation": 0.04,
             "coker": 0.18,
-            "hydrogen": 120.0,
+            "hydrogen": 110.0,
             "sulfur": 550.0,
         },
         "tan_max": 1.0,

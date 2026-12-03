@@ -12,6 +12,10 @@ from dataclasses import dataclass, field
 
 from refinerylens.crude import correlations as cor
 
+# Annual-average gasoline RVP: summer grades are ~9.0 psi, winter grades up to 13.5 psi.
+# 11.5 approximates the annual butane-blending capacity used to calibrate to EIA yields.
+GASOLINE_RVP_PSI = 11.5
+
 
 @dataclass(frozen=True)
 class Spec:
@@ -66,7 +70,7 @@ POOLS: dict[str, Pool] = {
         "gasoline",
         (
             Spec("ron", ">=", 91.5, "vol", "RON >= 91.5"),
-            Spec("rvp_psi", "<=", 9.0, "vol", "RVP <= 9.0 psi", _rvp),
+            Spec("rvp_psi", "<=", GASOLINE_RVP_PSI, "vol", f"RVP <= {GASOLINE_RVP_PSI} psi", _rvp),
             Spec("sulfur_wt", "<=", 0.0010, "mass", "Sulfur <= 10 ppm"),
         ),
         "light",

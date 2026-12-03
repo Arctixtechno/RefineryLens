@@ -138,7 +138,7 @@ def _nht(feed: Stream) -> UnitOutput:
 def _reformer(feed: Stream) -> UnitOutput:
     # base at N+2A = 50; richer (naphthenic/aromatic) feed gives more reformate and H2
     n2a = feed.p("n2a") or 50.0
-    reformate = _clip(0.80 + 0.0030 * (n2a - 50.0), 0.68, 0.92)
+    reformate = _clip(0.83 + 0.0030 * (n2a - 50.0), 0.70, 0.93)
     h2_make = _clip(0.026 + 0.00020 * (n2a - 50.0), 0.015, 0.04)
     rest = 1.0 - reformate - h2_make
     return UnitOutput(
@@ -200,11 +200,11 @@ def _fcc(feed: Stream) -> UnitOutput:
     dmet = max(nive - 1.0, 0.0)
     y = {
         "fuel_gas": 0.035 + 0.05 * dc + 0.0003 * dmet,
-        "fcc_olefins": 0.102 + 0.15 * dc,
-        "lpg": 0.068 + 0.10 * dc,
-        "fcc_gasoline": 0.480 + 0.60 * dc - 0.005 * dccr - 0.0006 * dmet,
-        "fcc_lco": 0.160 - 0.55 * dc - 0.0015 * dccr,
-        "fcc_slurry": 0.095 - 0.45 * dc - 0.0015 * dccr,
+        "fcc_olefins": 0.075 + 0.15 * dc,
+        "lpg": 0.050 + 0.10 * dc,
+        "fcc_gasoline": 0.520 + 0.60 * dc - 0.005 * dccr - 0.0006 * dmet,
+        "fcc_lco": 0.165 - 0.55 * dc - 0.0015 * dccr,
+        "fcc_slurry": 0.080 - 0.45 * dc - 0.0015 * dccr,
         "fcc_coke": 0.055 + 0.10 * dc + 0.008 * dccr + 0.0003 * dmet,
     }
     gasoline_s_share = y["fcc_gasoline"] * 0.0008 * s_pct / max(s_pct, 1e-9)  # post-treated

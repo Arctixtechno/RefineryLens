@@ -53,6 +53,33 @@ def _densities(df: pl.DataFrame) -> np.ndarray:
     return d
 
 
+def _fill_missing_density(df: pl.DataFrame, sg: np.ndarray, ends: np.ndarray) -> np.ndarray:
+    """Fill NaN cut densities: from wt%/vol% and the crude SG implied by the other cuts,
+    else 0.56 for a gas/LPG cut; otherwise raise a clear error."""
+    missing = np.isnan(sg)
+    if not missing.any():
+        return sg
+    sg = sg.copy()
+    yv, yw = _col(df, "yield_vol"), _col(df, "yield_wt")
+    crude_sg = float("nan")
+    yv = yv if yv is not None else np.full(len(sg), np.nan)
+    yw = yw if yw is not None else np.full(len(sg), np.nan)
+    if np.isfinite(yv).any() and np.isfinite(yw).any():
+        ok = ~missing & (yw > 0) & (yv > 0)
+        if ok.any():
+            # wt_i / vol_i = sg_i / sg_crude for every cut
+            crude_sg = float(np.median(sg[ok] * yv[ok] / yw[ok]))
+    for j in np.where(missing)[0]:
+        if np.isfinite(crude_sg) and yv[j] > 0 and np.isfinite(yw[j]):
+            sg[j] = crude_sg * yw[j] / yv[j]
+        elif ends[j] <= 40.0:
+            sg[j] = 0.56
+        else:
+            name = df["cut"][int(j)] if "cut" in df.columns else int(j)
+            raise ValueError(f"cut {name!r} has no density, api or wt%/vol% yields")
+    return sg
+
+
 def assay_from_cut_table(
     cuts: pl.DataFrame,
     name: str,
@@ -69,7 +96,7 @@ def assay_from_cut_table(
     if np.any(np.abs(starts[1:] - ends[:-1]) > 1e-6):
         raise ValueError("cuts must be contiguous (each start equals the previous end)")
     yv = _col(df, "yield_vol")
-    sg = _densities(df)
+    sg = _fill_missing_density(df, _densities(df), ends)
     if yv is None:
         yw = _col(df, "yield_wt")
         if yw is None:

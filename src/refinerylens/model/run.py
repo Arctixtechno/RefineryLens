@@ -128,7 +128,7 @@ def summarise(
     prod_rows = []
     for pname, r in rows.items():
         pool = POOLS[pname]
-        is_liquid = pool.price_key is not None and prices.unit(pool.price_key) == "bbl"
+        is_liquid = pool.group in ("light", "middle", "heavy")  # fuel oils too
         prod_rows.append(
             {
                 "product": pname,
