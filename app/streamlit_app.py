@@ -22,6 +22,16 @@ from refinerylens.refinery.archetypes import ARCHETYPES, archetype_refineries
 from refinerylens.refinery.library import load_refineries
 from refinerylens.refinery.units import UNIT_LABELS
 
+try:  # freight module (optional; delivered-basis netbacks when present)
+    from refinerylens.freight import make_freight_fn
+
+    FREIGHT_FN = make_freight_fn()
+except Exception:  # noqa: BLE001 - any import/config problem just disables freight
+    FREIGHT_FN = None
+
+REPO_URL = "https://github.com/Arctixtechno/RefineryLens"
+METHODOLOGY_URL = f"{REPO_URL}/blob/main/docs/methodology/overview.md"
+
 # Palette (dataviz reference instance): one hue for magnitude, blue<->red diverging
 BLUE, RED, NEUTRAL = "#257de0", "#ec4647", "#efefef"
 INK, INK2, GRID = "#191919", "#666666", "#e7e7e7"
@@ -70,10 +80,10 @@ def deck_key(deck: PriceDeck) -> tuple:
 
 
 @st.cache_data(show_spinner="Solving the value matrix...")
-def cached_matrix(dkey: tuple, scope: str) -> pl.DataFrame:
+def cached_matrix(dkey: tuple, scope: str, delivered: bool) -> pl.DataFrame:
     deck = PriceDeck.from_mapping(dict(dkey))
     refs = archetype_refineries() if scope == "Archetypes" else load_refineries()
-    return value_matrix(crudes(), refs, deck)
+    return value_matrix(crudes(), refs, deck, freight=FREIGHT_FN if delivered else None)
 
 
 C, R = crudes(), refineries()
@@ -87,12 +97,28 @@ with st.sidebar:
     with st.expander("Price deck (illustrative)", expanded=False):
         for k, (unit, price, label) in DEFAULT_DECK.items():
             st.number_input(f"{label} (USD/{unit})", value=float(price), step=1.0, key=f"price_{k}")
+    delivered = st.toggle(
+        "Delivered basis (subtract freight)",
+        value=FREIGHT_FN is not None,
+        disabled=FREIGHT_FN is None,
+        help="Subtracts indicative tanker/pipeline freight from each crude's netback, "
+        "from its loading port to the refinery's region.",
+    )
+    if FREIGHT_FN is None:
+        st.caption("Freight module not installed: netbacks are FOB refinery gate.")
     st.caption(
         f"Benchmark crude: **{BENCHMARK}**. Value = netback minus the benchmark's "
         "netback at the same refinery."
     )
+    st.markdown(f"[Methodology]({METHODOLOGY_URL}) · [Source code]({REPO_URL})")
 
 deck = deck_from_state()
+FREIGHT = FREIGHT_FN if delivered else None
+
+
+def freight_for(assay, refinery) -> float:
+    return float(FREIGHT(assay, refinery)) if FREIGHT else 0.0
+
 
 tabs = st.tabs(
     [
@@ -105,6 +131,7 @@ tabs = st.tabs(
         "Shadow prices",
         "Crude library",
         "Slate",
+        "Weekly report",
         "About",
     ]
 )
@@ -117,13 +144,24 @@ with tabs[0]:
     rid = c2.selectbox(
         "Refinery", list(R), format_func=ref_label.get, index=list(R).index("ill_tx_coking_a")
     )
-    freight = c3.number_input("Freight USD/bbl", value=0.0, step=0.25)
+    auto_fr = freight_for(C[crude_name], R[rid])
+    freight = c3.number_input(
+        "Freight USD/bbl",
+        value=round(auto_fr, 2),
+        step=0.25,
+        key=f"fr_{crude_name}_{rid}_{delivered}",
+        help="Defaults to the freight module's estimate when delivered basis is on.",
+    )
     res = run_crude(C[crude_name], R[rid], deck, freight_usd_per_bbl=freight)
     if not res.feasible:
         st.error(f"Not runnable here: {res.reason_infeasible}")
     else:
         bench = run_crude(
-            C[BENCHMARK], R[rid], deck, freight_usd_per_bbl=freight, enforce_limits=False
+            C[BENCHMARK],
+            R[rid],
+            deck,
+            freight_usd_per_bbl=freight_for(C[BENCHMARK], R[rid]),
+            enforce_limits=False,
         )
         m = st.columns(4)
         m[0].metric("Netback", f"${res.netback_usd_bbl:,.2f}/bbl")
@@ -171,7 +209,9 @@ with tabs[0]:
 with tabs[1]:
     st.subheader("Best homes for a crude")
     crude_h = st.selectbox("Crude", list(C), index=list(C).index("WCS"), key="homes_crude")
-    homes = best_homes(crude_h, crudes=C, refineries=load_refineries(), prices=deck)
+    homes = best_homes(
+        crude_h, crudes=C, refineries=load_refineries(), prices=deck, freight=FREIGHT
+    )
     ok = homes.filter(pl.col("feasible"))
     if ok.height:
         fig = px.bar(
@@ -203,7 +243,7 @@ with tabs[1]:
 with tabs[2]:
     st.subheader("Best crudes for a refinery")
     rid_c = st.selectbox("Refinery", list(R), format_func=ref_label.get, key="crudes_ref")
-    ranked = best_crudes(R[rid_c], crudes=C, prices=deck)
+    ranked = best_crudes(R[rid_c], crudes=C, prices=deck, freight=FREIGHT)
     ok = ranked.filter(pl.col("feasible"))
     if ok.height:
         fig = px.bar(
@@ -234,10 +274,51 @@ with tabs[2]:
 # ------------------------------------------------------------------ 4. value matrix
 with tabs[3]:
     st.subheader("Value matrix")
-    scope = st.radio("Columns", ["Archetypes", "Illustrative refineries"], horizontal=True)
-    mat = cached_matrix(deck_key(deck), scope)
+    st.caption(
+        "What each crude is worth at each refinery, relative to WTI Cushing run at the same "
+        "plant" + (", after freight to the refinery's region." if delivered else ".")
+    )
+    v1, v2 = st.columns([2, 2])
+    scope = v1.radio("Columns", ["Archetypes", "Illustrative refineries"], horizontal=True)
+    sort_by = v2.radio("Sort crudes by", ["API (light to heavy)", "Best value"], horizontal=True)
+    mat = cached_matrix(deck_key(deck), scope, delivered)
+    ok = mat.filter(pl.col("feasible"))
+    spread = (
+        ok.group_by("crude")
+        .agg(
+            (
+                pl.col("value_vs_benchmark_usd_bbl").max()
+                - pl.col("value_vs_benchmark_usd_bbl").min()
+            ).alias("spread"),
+            pl.len().alias("homes"),
+        )
+        .filter(pl.col("homes") > 1)
+        .sort("spread", descending=True)
+    )
+    top = ok.sort("value_vs_benchmark_usd_bbl", descending=True).row(0, named=True)
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Pairs solved", f"{mat.height}", f"{ok.height} runnable", delta_color="off")
+    k2.metric(
+        "Highest value",
+        f"{top['value_vs_benchmark_usd_bbl']:+.2f} $/bbl",
+        f"{top['crude']} at {top['refinery'].replace(' (illustrative)', '')}",
+        delta_color="off",
+    )
+    if spread.height:
+        sp = spread.row(0, named=True)
+        k3.metric(
+            "Most location-sensitive",
+            sp["crude"],
+            f"{sp['spread']:.2f} $/bbl best-to-worst home",
+            delta_color="off",
+        )
     piv = mat.pivot(on="refinery", index="crude", values="value_vs_benchmark_usd_bbl")
-    order = [c.name for c in sorted(C.values(), key=lambda a: -a.api)]
+    if sort_by.startswith("API"):
+        order = [c.name for c in sorted(C.values(), key=lambda a: -a.api)]
+    else:
+        best = ok.group_by("crude").agg(pl.col("value_vs_benchmark_usd_bbl").max().alias("b"))
+        bmap = dict(zip(best["crude"], best["b"], strict=True))
+        order = sorted(C, key=lambda n: -(bmap.get(n) if bmap.get(n) is not None else -1e9))
     piv = piv.with_columns(pl.col("crude").cast(pl.Enum(order))).sort("crude")
     z = piv.drop("crude").to_numpy()
     cols = piv.drop("crude").columns
@@ -246,7 +327,10 @@ with tabs[3]:
         go.Heatmap(
             z=z,
             x=[c.replace(" (illustrative)", "").replace(" archetype", "") for c in cols],
-            y=piv["crude"].cast(pl.Utf8).to_list(),
+            y=[
+                f"{n}  ({C[n].api:.0f}° API, {C[n].sulfur_wt:.1f}% S)"
+                for n in piv["crude"].cast(pl.Utf8).to_list()
+            ],
             colorscale=DIVERGING,
             zmid=0,
             zmin=-lim,
@@ -264,8 +348,8 @@ with tabs[3]:
     fig.update_xaxes(showgrid=False)
     st.plotly_chart(fig, width="stretch")
     st.caption(
-        "Crudes sorted light to heavy. Blank cells: crude excluded by the refinery's "
-        "TAN or sulfur limit. Blue = worth more than the benchmark, red = less."
+        "Blank cells: crude excluded by the refinery's TAN or sulfur limit. Blue = worth "
+        "more than the benchmark, red = less. Illustrative data; directional only."
     )
     with st.expander("Table view"):
         st.dataframe(mat.to_pandas(), width="stretch", hide_index=True)
@@ -481,7 +565,38 @@ with tabs[8]:
 
 # ------------------------------------------------------------------ 10. about
 with tabs[9]:
+    st.subheader("Auto-drafted weekly report")
+    st.caption(
+        "Drafts the weekly note from the change in the value matrix between two "
+        "price decks. Here: the current sidebar deck versus a shocked one."
+    )
+    w1, w2, w3 = st.columns(3)
+    wkey = w1.selectbox(
+        "Price that moves",
+        [k for k in DEFAULT_DECK if k != "wti"],
+        index=list(DEFAULT_DECK).index("ulsd") - 1,
+        key="rep_key",
+    )
+    wdv = w2.number_input("Move (USD per unit)", value=5.0, step=1.0, key="rep_dv")
+    wscope = w3.radio("Refineries", ["Illustrative refineries", "Archetypes"], key="rep_scope")
+    if st.button("Draft report"):
+        from refinerylens.model.report import draft_weekly_report
+
+        new_deck = deck.shocked({wkey: wdv})
+        refs_r = archetype_refineries() if wscope == "Archetypes" else load_refineries()
+        with st.spinner("Re-solving both weeks..."):
+            m_old = value_matrix(C, refs_r, deck, freight=FREIGHT)
+            m_new = value_matrix(C, refs_r, new_deck, freight=FREIGHT)
+        text = draft_weekly_report(m_old, m_new, deck, new_deck)
+        st.download_button("Download Markdown", text, file_name="refinerylens-weekly.md")
+        st.markdown(text)
+
+# ------------------------------------------------------------------ 11. about
+with tabs[10]:
     st.subheader("About")
+    st.markdown(
+        f"Full write-up: [methodology]({METHODOLOGY_URL}) · [README and source]({REPO_URL})"
+    )
     st.markdown(f"""
 RefineryLens estimates what a crude oil is worth to each refinery configuration with a
 delta-base refinery LP (Pyomo + HiGHS). {DISCLAIMER}
@@ -499,3 +614,8 @@ sulfur; jet smoke/freeze/sulfur; ULSD sulfur/cetane/cloud; fuel oil sulfur/visco
 maximises product revenue minus variable cost. Netback = that margin per barrel minus
 freight. Mass, sulfur and hydrogen balances are checked on every solve.
 """)
+    st.markdown("**Calibration against EIA (first pass)**")
+    from refinerylens.model.calibration import EIA_SOURCE, system_yields
+
+    st.dataframe(system_yields(deck).to_pandas(), hide_index=True)
+    st.caption(EIA_SOURCE + " Capacity-weighted archetypes on representative slates.")

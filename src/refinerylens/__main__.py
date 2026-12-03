@@ -7,6 +7,8 @@ Commands
   matrix [--archetypes] [--db PATH] [--csv PATH]
   scenario KEY DELTA           price shock, e.g. ``scenario ulsd 5``
   outage REFINERY_ID UNIT      unit outage
+  report [--db PATH --old RUN --new RUN] [--out FILE]
+                               weekly report draft (demo: diesel +5, gasoline -3)
   list                         list crudes and refineries
 """
 
@@ -53,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("refinery_id")
     s.add_argument("unit")
     sub.add_parser("list")
+    s = sub.add_parser("report")
+    s.add_argument("--db")
+    s.add_argument("--old")
+    s.add_argument("--new")
+    s.add_argument("--out")
     a = p.parse_args(argv)
 
     pl.Config.set_tbl_rows(50)
@@ -125,6 +132,25 @@ def main(argv: list[str] | None = None) -> int:
                 "crude", "base_netback", "scenario_netback", "netback_delta"
             )
         )
+    elif a.cmd == "report":
+        from refinerylens.model.report import draft_from_db, draft_weekly_report
+
+        if a.db and a.old and a.new:
+            text = draft_from_db(a.db, a.old, a.new)
+        else:
+            new_prices = prices.shocked(
+                {"ulsd": 5.0, "gasoline": -3.0}, label="Demo week: diesel +5, gasoline -3"
+            )
+            text = draft_weekly_report(
+                value_matrix(crudes, load_refineries(), prices),
+                value_matrix(crudes, load_refineries(), new_prices),
+                prices,
+                new_prices,
+            )
+        if a.out:
+            with open(a.out, "w") as fh:
+                fh.write(text)
+        print(text)
     print(NOTICE, file=sys.stderr)
     return 0
 

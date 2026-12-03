@@ -31,6 +31,7 @@ python -m refinerylens crudes ill_pa_fcc_j          # best crudes for a refinery
 python -m refinerylens matrix --archetypes --db refinerylens.duckdb
 python -m refinerylens scenario ulsd 5              # diesel +$5/bbl: who gains?
 python -m refinerylens outage ill_tx_coking_a coker # coker offline: who loses?
+python -m refinerylens report --out weekly.md       # weekly note draft (demo shock)
 ```
 
 Python:
@@ -64,6 +65,7 @@ best_homes("WCS")  # polars DataFrame, ranked
 | Streamlit demo (MVP) | `app/streamlit_app.py` | done |
 | Price scenarios, unit outages, shadow-price explorer, new-grade estimator (V1) | `model/scenarios.py` | done |
 | Multi-crude slate optimiser and breakeven prices vs a current slate | `model/slate.py` | done |
+| Auto-drafted weekly report from value-matrix changes (V2) | `model/report.py` | done |
 | Results store in DuckDB with run-to-run change flags (V1 weekly refresh) | `model/export.py` | done |
 | Validation checks: PADD yields vs EIA, imports hit rate (ready for real data) | `model/validation.py` | done |
 | Mass / sulfur / hydrogen balance closure tested on every crude x archetype | `tests/test_model.py` | done |
