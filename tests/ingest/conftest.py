@@ -230,7 +230,7 @@ def exxon_rows():
         ["Cut", "Whole Crude"] + names,
         ["Yield on crude (wt%)", 100] + [1, 5, 12, 14, 18, 28, 22],
         ["Yield on crude (vol%)", 100] + [1.6, 6.6, 14, 15, 18.4, 26.4, 18],
-        ["Gravity, API", 21.0] + [None, 82, 56, 41, 32, 20, 6],
+        ["Gravity, API", 30.5] + [None, 82, 56, 41, 32, 20, 6],
         ["Sulfur (wt%)", 3.2] + [0, 0.01, 0.05, 0.3, 1.4, 3.0, 5.4],
         ["Total Acid Number (mgKOH/g)", 1.1] + [None] * 7,
         ["Nickel (ppm)", 60] + [None] * 6 + [270],

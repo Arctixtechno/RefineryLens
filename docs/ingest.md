@@ -70,12 +70,32 @@ redistributed. Do not commit raw assay files (`data/raw/` is git-ignored, and te
 fixtures are invented numbers generated at test time). Credit the publisher wherever
 derived results are shown.
 
+## From ingested data to the model
+
+`refinerylens.ingest.bridge` turns the tables into the core model's objects:
+
+| Function | Returns | Used by |
+|---|---|---|
+| `refineries_from_db(con, year=None)` | `{refinery_id: Refinery}`, canonical units, missing units = 0, TAN/sulfur ceilings from the archetype template | `model.ranking.value_matrix` |
+| `crudes_from_db(con)` | `{name: Assay}` via `crude.io.assay_from_cut_table` | ranking, validation |
+| `price_deck_from_db(con, as_of=None, window_days=7)` | `PriceDeck` from EIA spot prices ($/gal x 42); keys without EIA data keep the default value | everything priced |
+| `eia_regional_yields(con, months=12)` | `padd, product, yield_pct` | `model.validation.regional_yields` |
+| `imports_with_grades(con)` | `grade, refinery_id, quantity_kbbl, ...`: each crude import labelled with the nearest library assay from the same country (API +/-3, S +/-0.5) | `model.validation.imports_hit_rate` |
+| `run_model(db_path)` | runs the value matrix on real data, saves it with `model.export.save_matrix`, compares with the previous run | weekly refresh |
+
+```bash
+python -m refinerylens.ingest model --max-refineries 30   # value matrix on real data
+python -m refinerylens.ingest validate                    # validation inputs
+```
+
 ## Weekly refresh
 
 `.github/workflows/refresh.yml` runs every Thursday 14:00 UTC (EIA posts weekly spot
 prices on Wednesdays) and on demand. It restores the previous run's database artifact,
-runs `python -m refinerylens.ingest refresh`, writes a change report to the job summary
-(week-on-week price moves, flagged at 5% by default; table counts; unmatched imports)
+runs `python -m refinerylens.ingest refresh --model` (ingest, then the value matrix
+on real refineries, assays and the EIA price deck), writes a change report to the job summary
+(week-on-week price moves, flagged at 5% by default; table counts; unmatched imports;
+crude x refinery values that moved by $1/bbl or more since the last run)
 and uploads the new database as the `refinerylens-db` artifact (kept 90 days).
 
 Set up once in the GitHub repo:

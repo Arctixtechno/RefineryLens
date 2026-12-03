@@ -270,3 +270,38 @@ def change_report(
             "matched to a refinery.",
         ]
     return "\n".join(lines) + "\n"
+
+
+def model_report(summary: dict, top: int = 15) -> str:
+    """Markdown section for a model run on real data."""
+    lines = [
+        "## Model run",
+        "",
+        f"Run `{summary['run_id']}`: {summary['n_crudes']} crudes x "
+        f"{summary['n_refineries']} refineries, prices: {summary['price_label']}.",
+        "Directional estimates. Not investment or trading advice.",
+        "",
+    ]
+    for e in summary.get("assay_errors") or []:
+        lines.append(f"- assay skipped: {e}")
+    moved = summary.get("moved")
+    if moved is None:
+        lines.append("First run on this database; nothing to compare yet.")
+    elif moved.height == 0:
+        lines.append(
+            f"No crude x refinery value moved by the threshold since "
+            f"`{summary['previous_run_id']}`."
+        )
+    else:
+        lines += [
+            f"Biggest moves since `{summary['previous_run_id']}` ($/bbl vs benchmark):",
+            "",
+            "| Crude | Refinery | Old | New | Change |",
+            "|---|---|---|---|---|",
+        ]
+        for r in moved.head(top).iter_rows(named=True):
+            lines.append(
+                f"| {r['crude']} | {r['refinery_id']} | {r['old']:.2f} | "
+                f"{r['new']:.2f} | {r['change']:+.2f} |"
+            )
+    return "\n".join(lines) + "\n"

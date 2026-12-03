@@ -1,3 +1,5 @@
+import math
+
 import polars as pl
 import pytest
 
@@ -166,4 +168,7 @@ def test_cuts_feed_core_assay_builder(fixture, request):
     io = pytest.importorskip("refinerylens.crude.io")
     p = assays.load(request.getfixturevalue(fixture))
     a = io.assay_from_cut_table(p.cuts, p.assay["name"], meta=p.assay)
-    assert a is not None
+    # Gas cuts without a published density must not turn the whole assay into NaN.
+    # (Fixture numbers are invented, so only finiteness and plausibility are checked.)
+    assert math.isfinite(a.api) and 10 < a.api < 60
+    assert math.isfinite(a.sulfur_wt) and a.sulfur_wt > 0

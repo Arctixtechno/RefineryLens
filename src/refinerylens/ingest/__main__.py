@@ -20,7 +20,7 @@ import sys
 
 from refinerylens.ingest import pipeline
 from refinerylens.ingest.eia_api import EIAClient
-from refinerylens.store.db import connect
+from refinerylens.store.db import connect, db_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,13 +70,27 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--report", help="write the markdown change report here")
     p.add_argument("--flag-pct", type=float, default=5.0)
     p.add_argument("--strict", action="store_true", help="exit 1 if any step fails")
+    p.add_argument(
+        "--model",
+        action="store_true",
+        help="after ingest, run the value matrix on real data and save it",
+    )
+    p.add_argument("--max-refineries", type=int, help="limit the model run to the N largest")
+
+    p = sub.add_parser("model", help="Value matrix on ingested refineries/assays/prices")
+    p.add_argument("--max-refineries", type=int)
+    p.add_argument("--no-library", action="store_true", help="only ingested assays")
+    p.add_argument("--threshold", type=float, default=1.0, help="flag moves >= $/bbl")
+
+    sub.add_parser("validate", help="Validation inputs: EIA PADD yields, graded imports")
 
     p = sub.add_parser("report", help="Print the change report for the current database")
     p.add_argument("--flag-pct", type=float, default=5.0)
 
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    con = connect(args.db)
+    path = str(args.db or db_path())
+    con = connect(path)
 
     if args.cmd == "capacity":
         src = pipeline.default_capacity_url() if args.src == "latest" else args.src
@@ -105,17 +119,55 @@ def main(argv: list[str] | None = None) -> int:
             prices=not args.no_prices,
             padd=not args.no_padd,
         )
+        model_summary = None
+        if args.model:
+            con.close()
+            model_summary = _run_model(path, res, args.max_refineries)
+            con = connect(path)
         report = pipeline.change_report(con, res, flag_pct=args.flag_pct)
+        if model_summary:
+            report += "\n" + pipeline.model_report(model_summary)
         if args.report:
             with open(args.report, "w", encoding="utf-8") as fh:
                 fh.write(report)
         print(report)
         if args.strict and res.failed:
             return 1
+    elif args.cmd == "model":
+        con.close()
+        from refinerylens.ingest.bridge import run_model
+
+        summary = run_model(
+            path,
+            include_library=not args.no_library,
+            max_refineries=args.max_refineries,
+            change_threshold=args.threshold,
+        )
+        print(pipeline.model_report(summary))
+        return 0
+    elif args.cmd == "validate":
+        from refinerylens.ingest.bridge import eia_regional_yields, imports_with_grades
+
+        print(eia_regional_yields(con))
+        print(imports_with_grades(con))
     elif args.cmd == "report":
         print(pipeline.change_report(con, flag_pct=args.flag_pct))
     con.close()
     return 0
+
+
+def _run_model(path, res, max_refineries):
+    from refinerylens.ingest.bridge import run_model
+
+    try:
+        summary = run_model(path, max_refineries=max_refineries)
+        res.steps["model"] = f"ok (run {summary['run_id']})"
+        return summary
+    except Exception as exc:
+        logging.exception("model run failed")
+        res.steps["model"] = f"failed: {exc}"
+        res.failed.append("model")
+        return None
 
 
 if __name__ == "__main__":

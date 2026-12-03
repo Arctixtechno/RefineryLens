@@ -342,9 +342,10 @@ def parse_grid(grid: Grid, profile: Profile, *, source_file: str | None = None) 
                 **{k: v.get(k) for k in ASSAY_CUT_COLUMNS if k not in _CUT_KEYS},
             }
         )
+    _fill_gravity(whole)
+    _fill_cut_density(cut_rows, whole.get("density"))
     all_cuts = _cuts_frame(cut_rows)
     part = select_partition(all_cuts)
-    _fill_gravity(whole)
     closure = part["yield_wt"].sum() if part.height and part["yield_wt"].null_count() == 0 else None
     assay = {
         "assay_id": assay_id,
@@ -376,6 +377,24 @@ def _fill_gravity(v: dict[str, float]) -> None:
         v["api"] = api_from_sg(v["density"])
     if "density" not in v and "api" in v:
         v["density"] = sg_from_api(v["api"])
+
+
+LIGHT_ENDS_SG = 0.57  # nominal C1-C4 liquid SG, used only when a gas cut has no density
+
+
+def _fill_cut_density(rows: list[dict], crude_sg: float | None) -> None:
+    """Publishers often leave density blank for the gas cut. Recover it from the wt/vol
+    yield ratio (SG_cut = SG_crude x wt% / vol%), else a nominal light-ends value."""
+    for r in rows:
+        if r["density"] is not None:
+            continue
+        if crude_sg and r["yield_wt"] and r["yield_vol"]:
+            r["density"] = crude_sg * r["yield_wt"] / r["yield_vol"]
+        elif r["tbp_end_c"] is not None and r["tbp_end_c"] <= C_NUMBER_BP_C["c4"]:
+            r["density"] = LIGHT_ENDS_SG
+        else:
+            continue
+        r["api"] = api_from_sg(r["density"])
 
 
 def _fmt(t: float | None, lo: bool) -> str:

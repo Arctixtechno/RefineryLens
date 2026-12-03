@@ -10,6 +10,10 @@ on:
         description: "Capacity report file URL, or 'latest'"
         required: false
         default: "latest"
+      max_refineries:
+        description: "Model run: limit to the N largest refineries (blank = all)"
+        required: false
+        default: ""
       flag_pct:
         description: "Flag week-on-week price moves at this percent"
         required: false
@@ -26,7 +30,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       REFINERYLENS_DB: data/refinerylens.duckdb
       EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
@@ -55,10 +59,13 @@ jobs:
           ls -la data
 
       - name: Refresh
+        env:
+          MAXREF: ${{ github.event.inputs.max_refineries }}
         run: |
           python -m refinerylens.ingest refresh \
             --capacity "${{ github.event.inputs.capacity || 'latest' }}" \
             --flag-pct "${{ github.event.inputs.flag_pct || '5' }}" \
+            --model ${MAXREF:+--max-refineries "$MAXREF"} \
             --report refresh-report.md
           cat refresh-report.md >> "$GITHUB_STEP_SUMMARY"
 
