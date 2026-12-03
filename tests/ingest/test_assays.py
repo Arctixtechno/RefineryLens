@@ -158,3 +158,12 @@ def test_no_table_raises(tmp_path):
     p.write_text("hello,world\n")
     with pytest.raises(ValueError):
         assays.load(p, "other")
+
+
+@pytest.mark.parametrize("fixture", ["equinor_xlsx", "bp_xlsx", "exxon_xlsx"])
+def test_cuts_feed_core_assay_builder(fixture, request):
+    """Parsed cut tables must be accepted by the core crude module unchanged."""
+    io = pytest.importorskip("refinerylens.crude.io")
+    p = assays.load(request.getfixturevalue(fixture))
+    a = io.assay_from_cut_table(p.cuts, p.assay["name"], meta=p.assay)
+    assert a is not None
