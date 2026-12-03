@@ -18,11 +18,13 @@ from refinerylens.freight import quote, freight_usd_per_bbl, make_freight_fn
 print(quote("guyana_liza", "padd1_ny_harbor").describe())
 # guyana_liza -> padd1_ny_harbor: $1.31/bbl (Suezmax ... 2,309 nm $1.31/bbl)
 
-freight_usd_per_bbl("saudi_ras_tanura", "padd3_houston")          # cheapest class
+freight_usd_per_bbl("saudi_ras_tanura", "padd3_houston")  # cheapest class
 freight_usd_per_bbl("saudi_ras_tanura", "padd3_houston", vessel="Suezmax")
 
 # Engine hooks
-run_crude(assay, refinery, freight_usd_per_bbl=freight_usd_per_bbl("nigeria_bonny", "padd3_louisiana"))
+run_crude(
+    assay, refinery, freight_usd_per_bbl=freight_usd_per_bbl("nigeria_bonny", "padd3_louisiana")
+)
 best_homes(assay, refineries, freight=make_freight_fn())
 ```
 

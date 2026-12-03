@@ -297,21 +297,14 @@ with tabs[3]:
     )
     top = ok.sort("value_vs_benchmark_usd_bbl", descending=True).row(0, named=True)
     k1, k2, k3 = st.columns(3)
-    k1.metric("Pairs solved", f"{mat.height}", f"{ok.height} runnable", delta_color="off")
-    k2.metric(
-        "Highest value",
-        f"{top['value_vs_benchmark_usd_bbl']:+.2f} $/bbl",
-        f"{top['crude']} at {top['refinery'].replace(' (illustrative)', '')}",
-        delta_color="off",
-    )
+    k1.metric("Pairs solved", f"{mat.height}")
+    k1.caption(f"{ok.height} runnable after TAN and sulfur limits")
+    k2.metric("Highest value", f"{top['value_vs_benchmark_usd_bbl']:+.2f} $/bbl")
+    k2.caption(f"{top['crude']} at {top['refinery'].replace(' (illustrative)', '')}")
     if spread.height:
         sp = spread.row(0, named=True)
-        k3.metric(
-            "Most location-sensitive",
-            sp["crude"],
-            f"{sp['spread']:.2f} $/bbl best-to-worst home",
-            delta_color="off",
-        )
+        k3.metric("Widest best-to-worst spread", f"{sp['spread']:.2f} $/bbl")
+        k3.caption(f"{sp['crude']}: where it goes matters most")
     piv = mat.pivot(on="refinery", index="crude", values="value_vs_benchmark_usd_bbl")
     if sort_by.startswith("API"):
         order = [c.name for c in sorted(C.values(), key=lambda a: -a.api)]

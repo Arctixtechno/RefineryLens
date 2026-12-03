@@ -32,15 +32,55 @@ class VesselClass:
 VESSELS: dict[str, VesselClass] = {
     v.name: v
     for v in (
-        VesselClass("VLCC", 300_000, 2_000_000, 13.0, 13.5, 62.0, 50.0, 8.0,
-                    can_transit_suez_laden=False, can_transit_panama=False),
-        VesselClass("Suezmax", 155_000, 1_000_000, 13.0, 13.5, 46.0, 38.0, 6.0,
-                    can_transit_suez_laden=True, can_transit_panama=True),
-        VesselClass("Aframax", 110_000, 700_000, 13.0, 13.5, 38.0, 32.0, 5.0,
-                    can_transit_suez_laden=True, can_transit_panama=True),
+        VesselClass(
+            "VLCC",
+            300_000,
+            2_000_000,
+            13.0,
+            13.5,
+            62.0,
+            50.0,
+            8.0,
+            can_transit_suez_laden=False,
+            can_transit_panama=False,
+        ),
+        VesselClass(
+            "Suezmax",
+            155_000,
+            1_000_000,
+            13.0,
+            13.5,
+            46.0,
+            38.0,
+            6.0,
+            can_transit_suez_laden=True,
+            can_transit_panama=True,
+        ),
+        VesselClass(
+            "Aframax",
+            110_000,
+            700_000,
+            13.0,
+            13.5,
+            38.0,
+            32.0,
+            5.0,
+            can_transit_suez_laden=True,
+            can_transit_panama=True,
+        ),
         # US-flag coastwise crude tanker required by the Jones Act for US-to-US sea moves.
-        VesselClass("JonesAct", 50_000, 330_000, 13.0, 13.5, 30.0, 26.0, 4.0,
-                    can_transit_suez_laden=True, can_transit_panama=True),
+        VesselClass(
+            "JonesAct",
+            50_000,
+            330_000,
+            13.0,
+            13.5,
+            30.0,
+            26.0,
+            4.0,
+            can_transit_suez_laden=True,
+            can_transit_panama=True,
+        ),
     )
 }
 
@@ -52,23 +92,39 @@ class RateCard:
     """All money inputs for the voyage model. Defaults are ILLUSTRATIVE."""
 
     label: str = "illustrative-default"
-    tce_usd_day: dict[str, float] = field(default_factory=lambda: {
-        "VLCC": 45_000.0, "Suezmax": 38_000.0, "Aframax": 35_000.0, "JonesAct": 75_000.0,
-    })
+    tce_usd_day: dict[str, float] = field(
+        default_factory=lambda: {
+            "VLCC": 45_000.0,
+            "Suezmax": 38_000.0,
+            "Aframax": 35_000.0,
+            "JonesAct": 75_000.0,
+        }
+    )
     """Time-charter-equivalent hire per day by class."""
     bunker_usd_t: float = 600.0
     """Very-low-sulphur fuel oil price, USD per tonne."""
-    port_cost_usd: dict[str, float] = field(default_factory=lambda: {
-        "VLCC": 150_000.0, "Suezmax": 110_000.0, "Aframax": 90_000.0, "JonesAct": 60_000.0,
-    })
+    port_cost_usd: dict[str, float] = field(
+        default_factory=lambda: {
+            "VLCC": 150_000.0,
+            "Suezmax": 110_000.0,
+            "Aframax": 90_000.0,
+            "JonesAct": 60_000.0,
+        }
+    )
     """Port and terminal charges per call (one at load, one at discharge)."""
     load_days: float = 2.0
     discharge_days: float = 2.0
-    canal_toll_usd: dict[str, dict[str, float]] = field(default_factory=lambda: {
-        "panama": {"Suezmax": 450_000.0, "Aframax": 350_000.0, "JonesAct": 200_000.0},
-        "suez": {"VLCC": 500_000.0, "Suezmax": 350_000.0, "Aframax": 250_000.0,
-                 "JonesAct": 150_000.0},
-    })
+    canal_toll_usd: dict[str, dict[str, float]] = field(
+        default_factory=lambda: {
+            "panama": {"Suezmax": 450_000.0, "Aframax": 350_000.0, "JonesAct": 200_000.0},
+            "suez": {
+                "VLCC": 500_000.0,
+                "Suezmax": 350_000.0,
+                "Aframax": 250_000.0,
+                "JonesAct": 150_000.0,
+            },
+        }
+    )
     """Toll per round trip (laden plus ballast transit)."""
     canal_days: float = 1.0
     """Extra days per transit, including waiting."""

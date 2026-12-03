@@ -1,9 +1,9 @@
 """Command line: ``python -m refinerylens.freight``.
 
-    python -m refinerylens.freight quote guyana_liza padd1_ny_harbor
-    python -m refinerylens.freight quote saudi_ras_tanura padd3_houston --vessel Suezmax
-    python -m refinerylens.freight table --csv > freight.csv
-    python -m refinerylens.freight list
+python -m refinerylens.freight quote guyana_liza padd1_ny_harbor
+python -m refinerylens.freight quote saudi_ras_tanura padd3_houston --vessel Suezmax
+python -m refinerylens.freight table --csv > freight.csv
+python -m refinerylens.freight list
 """
 
 from __future__ import annotations
@@ -18,8 +18,10 @@ from .rates import RouteOptions
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m refinerylens.freight",
-                                 description="Illustrative crude freight to US refineries.")
+    ap = argparse.ArgumentParser(
+        prog="python -m refinerylens.freight",
+        description="Illustrative crude freight to US refineries.",
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("quote", help="quote one origin -> destination")
     q.add_argument("origin")
@@ -57,8 +59,10 @@ def main(argv: list[str] | None = None) -> int:
         w.writerows(rows)
     else:
         for r in rows:
-            print(f"{r['origin']:18s} {r['destination']:20s} ${r['usd_per_bbl']:6.2f}"
-                  f"  {r['vessel'] or 'pipeline':9s} {r['distance_nm']:>7,} nm")
+            print(
+                f"{r['origin']:18s} {r['destination']:20s} ${r['usd_per_bbl']:6.2f}"
+                f"  {r['vessel'] or 'pipeline':9s} {r['distance_nm']:>7,} nm"
+            )
     return 0
 
 
