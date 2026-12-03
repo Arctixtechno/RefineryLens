@@ -74,7 +74,8 @@ STREAM_PROPS = (
 @dataclass
 class Network:
     streams: dict[str, Stream] = field(default_factory=dict)
-    root_frac: dict[str, float] = field(default_factory=dict)  # t per t crude
+    root_frac: dict[str, float] = field(default_factory=dict)  # t per t of its crude
+    root_crude: dict[str, str] = field(default_factory=dict)  # root sid -> crude name
     arcs: list[tuple[str, str]] = field(default_factory=list)
     # (feed sid, unit) -> UnitOutput and the child sids in product order
     unit_arcs: dict[tuple[str, str], tuple[UnitOutput, list[str]]] = field(default_factory=dict)
@@ -105,21 +106,28 @@ def _has_outlet(refinery: Refinery, kind: str) -> bool:
     return any(_has(refinery, d) for d in ROUTES.get(kind, ()))
 
 
-def build_network(assay: Assay, refinery: Refinery) -> Network:
+def build_network(assays: Assay | list[Assay], refinery: Refinery) -> Network:
+    """Stream network for one crude, or several crudes kept segregated (a slate)."""
+    if isinstance(assays, Assay):
+        assays = [assays]
+    multi = len(assays) > 1
     net = Network()
     queue: list[Stream] = []
-    for kind, lo, hi in CRUDE_CUTS:
-        c = assay.cut(lo, hi)
-        if c["wt_frac"] <= 1e-9:
-            continue
-        s = Stream(kind, kind, _cut_props(assay, lo, hi, kind), ())
-        net.streams[s.sid] = s
-        net.root_frac[s.sid] = c["wt_frac"]
-        queue.append(s)
-
-    vgo = assay.cut(370.0, VDU_SPLIT_C)
-    vr = assay.cut(VDU_SPLIT_C, 1e9)
-    atres_wt = vgo["wt_frac"] + vr["wt_frac"]
+    vdu_split: dict[str, tuple[Assay, float, float]] = {}
+    for assay in assays:
+        prefix = f"{assay.name}|" if multi else ""
+        for kind, lo, hi in CRUDE_CUTS:
+            c = assay.cut(lo, hi)
+            if c["wt_frac"] <= 1e-9:
+                continue
+            s = Stream(prefix + kind, kind, _cut_props(assay, lo, hi, kind), ())
+            net.streams[s.sid] = s
+            net.root_frac[s.sid] = c["wt_frac"]
+            net.root_crude[s.sid] = assay.name
+            queue.append(s)
+        vgo_wt = assay.cut(370.0, VDU_SPLIT_C)["wt_frac"]
+        vr_wt = assay.cut(VDU_SPLIT_C, 1e9)["wt_frac"]
+        vdu_split[prefix + "atm_residue"] = (assay, vgo_wt, vr_wt)
 
     while queue:
         s = queue.pop(0)
@@ -135,16 +143,17 @@ def build_network(assay: Assay, refinery: Refinery) -> Network:
                 net.arcs.append((s.sid, dest))
                 continue
             if dest == "vdu":
+                assay, vgo_wt, vr_wt = vdu_split[s.sid]
                 out = UnitOutput(
                     products=[
                         Product(
                             "vgo",
-                            vgo["wt_frac"] / atres_wt,
+                            vgo_wt / (vgo_wt + vr_wt),
                             _cut_props(assay, 370.0, VDU_SPLIT_C, "vgo"),
                         ),
                         Product(
                             "vacuum_residue",
-                            vr["wt_frac"] / atres_wt,
+                            vr_wt / (vgo_wt + vr_wt),
                             _cut_props(assay, VDU_SPLIT_C, 1e9, "vacuum_residue"),
                         ),
                     ]
@@ -188,18 +197,36 @@ class LPSolution:
     duals: dict[str, float]
     unit_feed_bpd: dict[str, float]
     network: Network
+    crude_rates_bpd: dict[str, float] = field(default_factory=dict)
+    crude_cost_usd: float = 0.0
+    sulfur_in_t: float = 0.0
 
 
 def solve(
-    assay: Assay,
+    assay: Assay | list[Assay],
     refinery: Refinery,
     prices: PriceDeck,
     utilisation: float = 1.0,
     crude_bpd: float | None = None,
+    crude_costs: dict[str, float] | None = None,
+    bounds: dict[str, tuple[float, float]] | None = None,
+    fill_cdu: bool = False,
+    enforce_limits: bool = True,
 ) -> LPSolution:
-    net = build_network(assay, refinery)
-    crude_bpd = crude_bpd if crude_bpd is not None else refinery.cdu_bpd * utilisation
-    crude_t = crude_bpd * BBL_M3 * assay.sg
+    """Solve the refinery LP.
+
+    One assay: the crude rate is fixed (CDU capacity x utilisation, or ``crude_bpd``)
+    and no crude cost is charged, so the objective is the crude's gross margin.
+
+    Several assays (slate mode): each crude's rate is a variable within ``bounds``
+    (b/d), total crude <= CDU capacity x utilisation (== if ``fill_cdu``), crude cost
+    ``crude_costs`` (USD/bbl) is charged, and the slate's TAN and sulfur must stay under
+    the refinery's limits when ``enforce_limits``.
+    """
+    assays = assay if isinstance(assay, list) else [assay]
+    slate = isinstance(assay, list)
+    net = build_network(assays, refinery)
+    total_bpd = crude_bpd if crude_bpd is not None else refinery.cdu_bpd * utilisation
     ng = prices["natural_gas"]
     fuel_gas_usd_t = ng * FUEL_GAS_MMBTU_PER_T
 
@@ -211,10 +238,37 @@ def solve(
     )
     m.h2_vent = pyo.Var(domain=pyo.NonNegativeReals)
     arc_pos = {a: i for i, a in enumerate(net.arcs)}
+    by_name = {a.name: a for a in assays}
+    t_per_bbl = {a.name: BBL_M3 * a.sg for a in assays}
+    if slate:
+        if len(by_name) != len(assays):
+            raise ValueError("crude names in a slate must be unique")
+        bounds = bounds or {}
+        m.x = pyo.Var(list(by_name), domain=pyo.NonNegativeReals)
+        for n in by_name:
+            lo, hi = bounds.get(n, (0.0, total_bpd))
+            m.x[n].setlb(lo)
+            m.x[n].setub(min(hi, total_bpd))
+        tot = sum(m.x[n] for n in by_name)
+        m.cdu = pyo.Constraint(expr=(tot == total_bpd) if fill_cdu else (tot <= total_bpd))
+        crude_t_of = {n: t_per_bbl[n] * m.x[n] for n in by_name}
+        if enforce_limits:
+            m.tan_lim = pyo.Constraint(
+                expr=sum(crude_t_of[n] * (by_name[n].tan - refinery.tan_max) for n in by_name) <= 0
+            )
+            m.s_lim = pyo.Constraint(
+                expr=sum(
+                    crude_t_of[n] * (by_name[n].sulfur_wt - refinery.sulfur_max) for n in by_name
+                )
+                <= 0
+            )
+    else:
+        crude_t_of = {assays[0].name: t_per_bbl[assays[0].name] * total_bpd}
+    crude_bpd_expr = sum(m.x[n] for n in by_name) if slate else total_bpd
 
     def mass_expr(sid: str):
         if sid in net.root_frac:
-            return crude_t * net.root_frac[sid]
+            return crude_t_of[net.root_crude[sid]] * net.root_frac[sid]
         psid, unit, y = net.parent[sid]
         return y * m.f[arc_pos[(psid, unit)]]
 
@@ -319,7 +373,10 @@ def solve(
         alky_opex = UNITS["alkylation"].opex_usd_bbl * m.cap[cap_con["alkylation"]].body
     h2_cost_t = H2_PLANT_MMBTU_PER_T * ng + HYDROGEN_PLANT_OPEX_USD_T
     ic4_cost_t = prices["isobutane"] / (ISOBUTANE_SG * BBL_M3)
-    cdu_opex = CDU_OPEX_USD_BBL * crude_bpd
+    cdu_opex = CDU_OPEX_USD_BBL * crude_bpd_expr
+    crude_cost = (
+        sum((crude_costs or {}).get(n, prices["wti"]) * m.x[n] for n in by_name) if slate else 0.0
+    )
     m.obj = pyo.Objective(
         expr=sum(rev_terms)
         + sulfur_rev * sulfur_expr
@@ -328,7 +385,8 @@ def solve(
         - alky_opex
         - h2_cost_t * m.h2_make
         - ic4_cost_t * sum(ic4_terms)
-        - cdu_opex,
+        - cdu_opex
+        - crude_cost,
         sense=pyo.maximize,
     )
     m.dual = pyo.Suffix(direction=pyo.Suffix.IMPORT)
@@ -336,10 +394,13 @@ def solve(
     res = solver.solve(m, load_solutions=False)
     term = str(res.solver.termination_condition)
     if "optimal" not in term.lower():
-        return LPSolution(
-            term, float("nan"), {}, {}, crude_t, crude_bpd, 0, 0, 0, 0, {}, {}, {}, {}, net
-        )
+        return LPSolution(term, float("nan"), {}, {}, 0, 0, 0, 0, 0, 0, {}, {}, {}, {}, net)
     m.solutions.load_from(res)
+    rates = {n: (float(pyo.value(m.x[n])) if slate else total_bpd) for n in by_name}
+    crude_t = sum(rates[n] * t_per_bbl[n] for n in by_name)
+    crude_bpd = sum(rates.values())
+    sulfur_in = sum(rates[n] * t_per_bbl[n] * by_name[n].sulfur_wt / 100 for n in by_name)
+    cost_paid = float(pyo.value(crude_cost)) if slate else 0.0
 
     flows = {a: max(pyo.value(m.f[i]), 0.0) for a, i in arc_pos.items()}
     mass = {sid: float(pyo.value(mass_expr(sid))) for sid in net.streams}
@@ -359,7 +420,7 @@ def solve(
     revenue["fuel_gas"] = revenue.get("fuel_gas", 0.0) + fuel_gas_usd_t * h2_vent
     ic4_t = float(sum(pyo.value(t) for t in ic4_terms)) if ic4_terms else 0.0
     unit_feed_bpd = {u: float(pyo.value(m.cap[cap_con[u]].body)) for u in unit_in}
-    opex = {"cdu": cdu_opex}
+    opex = {"cdu": float(pyo.value(cdu_opex))}
     for u, bpd in unit_feed_bpd.items():
         opex[u] = UNITS[u].opex_usd_bbl * bpd
     opex["hydrogen_plant"] = h2_cost_t * h2_make
@@ -393,4 +454,7 @@ def solve(
         duals=duals,
         unit_feed_bpd=unit_feed_bpd,
         network=net,
+        crude_rates_bpd=rates,
+        crude_cost_usd=cost_paid,
+        sulfur_in_t=sulfur_in,
     )

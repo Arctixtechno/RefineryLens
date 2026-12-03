@@ -17,6 +17,7 @@ from refinerylens.model.prices import DEFAULT_DECK, PriceDeck
 from refinerylens.model.ranking import best_crudes, best_homes, value_matrix
 from refinerylens.model.run import run_crude
 from refinerylens.model.scenarios import new_grade, price_scenario, shadow_prices, unit_outage
+from refinerylens.model.slate import crude_prices_from_diffs, incremental_values, optimise_slate
 from refinerylens.refinery.archetypes import ARCHETYPES, archetype_refineries
 from refinerylens.refinery.library import load_refineries
 from refinerylens.refinery.units import UNIT_LABELS
@@ -103,6 +104,7 @@ tabs = st.tabs(
         "New grade",
         "Shadow prices",
         "Crude library",
+        "Slate",
         "About",
     ]
 )
@@ -412,8 +414,73 @@ with tabs[7]:
     cut_list = ", ".join(f"{c.name} {c.t_lo:g}-{c.t_hi:g}C" for c in STANDARD_CUTS)
     st.caption(f"Standard cuts used: {cut_list}")
 
-# ------------------------------------------------------------------ 9. about
+# ------------------------------------------------------------------ 9. slate
 with tabs[8]:
+    st.subheader("Slate optimiser")
+    st.caption(
+        "Set crude differentials to WTI and optional max rates; the LP picks the "
+        "margin-maximising slate. LPs pick corner solutions, so set realistic limits."
+    )
+    rid_sl = st.selectbox(
+        "Refinery", list(load_refineries()), format_func=ref_label.get, key="slate_ref"
+    )
+    ref_sl = R[rid_sl]
+    default_diffs = {
+        "WTI Cushing": 0.0,
+        "LLS": 1.5,
+        "Mars": -2.5,
+        "Arab Medium": -3.0,
+        "Maya": -8.0,
+        "WCS": -11.0,
+        "Eagle Ford Light": 0.5,
+    }
+    editor = st.data_editor(
+        pl.DataFrame(
+            {
+                "crude": list(default_diffs),
+                "diff_to_wti": list(default_diffs.values()),
+                "max_bpd": [ref_sl.cdu_bpd] * len(default_diffs),
+            }
+        ).to_pandas(),
+        num_rows="dynamic",
+        hide_index=True,
+        key=f"slate_editor_{rid_sl}",
+        column_config={"crude": st.column_config.SelectboxColumn(options=list(C))},
+    )
+    rows = [r for r in editor.to_dict("records") if r.get("crude") in C]
+    if rows and st.button("Optimise slate"):
+        diffs = {r["crude"]: float(r["diff_to_wti"] or 0.0) for r in rows}
+        bounds = {r["crude"]: (0.0, float(r["max_bpd"] or ref_sl.cdu_bpd)) for r in rows}
+        res = optimise_slate(ref_sl, C, crude_prices_from_diffs(diffs, deck), deck, bounds=bounds)
+        st.metric("Margin after crude cost", f"${res.margin_usd_bbl:,.2f}/bbl")
+        st.dataframe(res.slate.to_pandas(), hide_index=True)
+        st.markdown("**Why:** " + " · ".join(res.run.reasons))
+
+    st.subheader("Which crudes beat the current slate?")
+    st.caption(
+        "Breakeven = the most the refinery could pay for a 10% swap into its current "
+        "slate and keep the same margin (current slate assumed bought at WTI)."
+    )
+    cur = st.multiselect(
+        "Current slate (equal shares)", list(C), default=["WTI Cushing", "Mars"], key="cur_slate"
+    )
+    if cur and st.button("Value alternatives"):
+        share = ref_sl.cdu_bpd / len(cur)
+        iv = incremental_values(ref_sl, {n: share for n in cur}, candidates=C, prices=deck)
+        fig = px.bar(
+            iv.sort("breakeven_vs_wti").to_pandas(),
+            x="breakeven_vs_wti",
+            y="crude",
+            orientation="h",
+            color_discrete_sequence=[BLUE],
+            labels={"breakeven_vs_wti": "breakeven differential to WTI, USD/bbl", "crude": ""},
+            title="Breakeven vs current slate",
+        )
+        st.plotly_chart(style(fig, 80 + 30 * iv.height), width="stretch")
+        st.dataframe(iv.to_pandas(), hide_index=True)
+
+# ------------------------------------------------------------------ 10. about
+with tabs[9]:
     st.subheader("About")
     st.markdown(f"""
 RefineryLens estimates what a crude oil is worth to each refinery configuration with a

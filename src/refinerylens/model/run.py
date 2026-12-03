@@ -247,7 +247,7 @@ def check_balances(assay: Assay, sol: LPSolution) -> dict[str, float]:
     pools_out = sum(f for (_s, d), f in sol.flows.items() if d.startswith("pool:"))
     h2s_out = sum(f for (_s, d), f in sol.flows.items() if d == "sru")
     mass_out = pools_out + h2s_out + sol.h2_vent_t
-    s_in = sol.crude_t * assay.sulfur_wt / 100.0
+    s_in = sol.sulfur_in_t
     s_out = sum(
         f * net.streams[s].p("sulfur_wt") / 100.0
         for (s, d), f in sol.flows.items()

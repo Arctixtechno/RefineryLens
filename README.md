@@ -63,6 +63,7 @@ best_homes("WCS")  # polars DataFrame, ranked
 | Best homes / best crudes / value matrix (MVP) | `model/ranking.py` | done |
 | Streamlit demo (MVP) | `app/streamlit_app.py` | done |
 | Price scenarios, unit outages, shadow-price explorer, new-grade estimator (V1) | `model/scenarios.py` | done |
+| Multi-crude slate optimiser and breakeven prices vs a current slate | `model/slate.py` | done |
 | Results store in DuckDB with run-to-run change flags (V1 weekly refresh) | `model/export.py` | done |
 | Validation checks: PADD yields vs EIA, imports hit rate (ready for real data) | `model/validation.py` | done |
 | Mass / sulfur / hydrogen balance closure tested on every crude x archetype | `tests/test_model.py` | done |
@@ -130,8 +131,8 @@ clearly labelled stand-ins:
 * Low-sulfur heavy crudes (Tupi, the Uganda estimate) look strong at simple plants
   because their residue sells as VLSFO at the illustrative price; check against real
   VLSFO/HSFO spreads.
-* One crude per run. Multi-crude slates work through `crude.blend.blend` (run the
-  blend), but slate optimisation (choosing the blend inside the LP) is not built yet.
+* The slate optimiser is linear, so with free rates it picks corner solutions (one
+  cheap crude fills the plant). Set realistic min/max rates per crude.
 * Product sulfur in FCC gasoline assumes a post-treater; no explicit FCC pretreater,
   resid hydrotreater, visbreaker, solvent deasphalting, lubes or asphalt units.
 * Single gasoline grade (regular); no premium/CARBOB split, no seasonal RVP.
@@ -143,7 +144,7 @@ clearly labelled stand-ins:
 1. Merge the ingest PR and run the engine on real EIA capacity and assay data.
 2. Calibrate yields to EIA PADD data (target within +/-3 pp) and run the imports check
    (target: over half of actual buyers in the model's top 10).
-3. Slate optimisation (several crudes in one LP) and premium/CARBOB gasoline grades.
+3. Premium/CARBOB gasoline grades and seasonal RVP; logistics limits for slates.
 4. Wire the weekly refresh to `model/export.save_matrix` and `compare_runs` for change
    flags; publish the weekly "where the barrels should go" note.
 
@@ -154,10 +155,10 @@ src/refinerylens/
   crude/      assay.py, io.py, blend.py, synthetic.py, correlations.py, library.py
   refinery/   config.py, archetypes.py, units.py, streams.py, library.py
   model/      lp.py, run.py, pools.py, prices.py, ranking.py, scenarios.py,
-              validation.py, export.py
+              slate.py, validation.py, export.py
   __main__.py command line
 app/          streamlit_app.py
-tests/        test_crude.py, test_model.py, test_validation_export.py
+tests/        test_crude.py, test_model.py, test_slate.py, test_validation_export.py
 ```
 
 ## Disclaimer
