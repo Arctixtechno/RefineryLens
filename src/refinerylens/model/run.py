@@ -33,6 +33,7 @@ class RunResult:
     products: pl.DataFrame = field(default_factory=pl.DataFrame)
     units: pl.DataFrame = field(default_factory=pl.DataFrame)
     binding: list[str] = field(default_factory=list)
+    binding_ids: list[str] = field(default_factory=list)  # e.g. "fcc_capacity"
     shadow_prices: dict[str, float] = field(default_factory=dict)
     balances: dict[str, float] = field(default_factory=dict)
     reasons: list[str] = field(default_factory=list)
@@ -198,8 +199,14 @@ def summarise(
     units = pl.DataFrame(unit_rows)
 
     shadow = {k: v for k, v in sol.duals.items() if abs(v) > 1e-6}
-    binding = []
+    binding, binding_ids = [], []
     for k, v in sorted(shadow.items(), key=lambda kv: -abs(kv[1])):
+        if k.startswith(("cap:", "spec:")):
+            binding_ids.append(
+                f"{k[4:]}_capacity"
+                if k.startswith("cap:")
+                else "spec_" + k[5:].split(":")[0] + "_" + k[5:].split(":")[1].split()[0].lower()
+            )
         if k.startswith("cap:"):
             u = k[4:]
             uom = "st/d" if u == "sulfur" else "b/d"
@@ -224,6 +231,7 @@ def summarise(
         products=products,
         units=units,
         binding=binding,
+        binding_ids=binding_ids,
         shadow_prices=shadow,
         balances=balances,
         stats=stats,
