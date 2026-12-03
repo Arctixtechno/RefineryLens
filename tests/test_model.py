@@ -135,3 +135,41 @@ def test_classify_archetypes():
 def test_illustrative_refineries_map_to_own_archetype():
     for r in load_refineries().values():
         assert classify(r.units) == r.archetype
+
+
+def test_price_scenario_diesel_crack():
+    from refinerylens.model.scenarios import price_scenario
+
+    crudes = {k: CRUDES[k] for k in ("WTI Cushing", "Eagle Ford Light", "Mars")}
+    df = price_scenario({"ulsd": 5.0}, crudes=crudes, refineries=ARCH)
+    assert df.height == len(crudes) * len(ARCH)
+    bench = df.filter(df["crude"] == "WTI Cushing")
+    assert all(abs(v) < 1e-6 for v in bench["delta"].to_list())
+    deltas = df["netback_delta"].drop_nulls().to_list()
+    assert all(v >= -1e-6 for v in deltas)  # topping makes no ULSD, so no gain there
+    assert sum(v > 0.5 for v in deltas) >= len(crudes) * 3
+
+
+def test_unit_outage_hits_netback():
+    from refinerylens.model.scenarios import unit_outage
+
+    df = unit_outage("ill_tx_coking_a", "coker", crudes={k: CRUDES[k] for k in ("Maya", "LLS")})
+    maya = df.filter(df["crude"] == "Maya").row(0, named=True)
+    lls = df.filter(df["crude"] == "LLS").row(0, named=True)
+    assert maya["netback_delta"] < lls["netback_delta"] <= 1e-6
+
+
+def test_shadow_prices_table():
+    from refinerylens.model.scenarios import shadow_prices
+
+    df = shadow_prices("archetype_fcc_coker", "Maya")
+    assert {"unit", "shadow_usd_per_unit", "usd_m_per_year_per_1000"} <= set(df.columns)
+    assert df["shadow_usd_per_unit"].min() >= -1e-6
+
+
+def test_new_grade_estimator():
+    from refinerylens.model.scenarios import new_grade
+
+    assay, homes = new_grade(32.0, 0.15, "Test waxy", pour_c=40.0)
+    assert assay.meta["synthetic"]
+    assert homes["rank"].max() >= 1
