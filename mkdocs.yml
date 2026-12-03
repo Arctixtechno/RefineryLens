@@ -1,0 +1,70 @@
+site_name: RefineryLens
+site_description: >-
+  Directional crude oil valuation across US refinery configurations, using a
+  delta-base refinery LP solved with HiGHS.
+repo_url: https://github.com/Arctixtechno/refinerylens
+repo_name: Arctixtechno/refinerylens
+edit_uri: edit/main/docs/
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: deep orange
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: deep orange
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+nav:
+  - Home: index.md
+  - Methodology:
+      - Overview: methodology/overview.md
+      - Crude characterisation: methodology/crude-characterisation.md
+      - Delta-base LP: methodology/delta-base-lp.md
+      - Unit yields and shift vectors: methodology/unit-yields.md
+      - Product blending: methodology/blending.md
+      - Netback and shadow prices: methodology/economics.md
+  - Refinery archetypes: archetypes.md
+  - Data sources and licences: data-sources.md
+  - Validation plan: validation.md
+  - Reference:
+      - Notation: reference/notation.md
+      - Glossary: reference/glossary.md
+      - Limitations and disclaimer: reference/limitations.md
