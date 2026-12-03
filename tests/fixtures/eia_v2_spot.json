@@ -1,0 +1,143 @@
+{
+ "response": {
+  "total": "10",
+  "dateFormat": "YYYY-MM-DD",
+  "frequency": "daily",
+  "data": [
+   {
+    "period": "2025-11-17",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "RWTC",
+    "series-description": "RWTC",
+    "value": 62.0,
+    "units": "$/BBL"
+   },
+   {
+    "period": "2025-11-17",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "EER_EPMRU_PF4_RGC_DPG",
+    "series-description": "EER_EPMRU_PF4_RGC_DPG",
+    "value": "1.8",
+    "units": "$/GAL"
+   },
+   {
+    "period": "2025-11-17",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "EER_EPD2DXL0_PF4_RGC_DPG",
+    "series-description": "EER_EPD2DXL0_PF4_RGC_DPG",
+    "value": 2.2,
+    "units": "$/GAL"
+   },
+   {
+    "period": "2025-11-24",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "RWTC",
+    "series-description": "RWTC",
+    "value": 58.0,
+    "units": "$/BBL"
+   },
+   {
+    "period": "2025-11-24",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "EER_EPMRU_PF4_RGC_DPG",
+    "series-description": "EER_EPMRU_PF4_RGC_DPG",
+    "value": "1.9",
+    "units": "$/GAL"
+   },
+   {
+    "period": "2025-11-24",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "EER_EPD2DXL0_PF4_RGC_DPG",
+    "series-description": "EER_EPD2DXL0_PF4_RGC_DPG",
+    "value": 2.3,
+    "units": "$/GAL"
+   },
+   {
+    "period": "2025-12-01",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "RWTC",
+    "series-description": "RWTC",
+    "value": 60.5,
+    "units": "$/BBL"
+   },
+   {
+    "period": "2025-12-01",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "EER_EPMRU_PF4_RGC_DPG",
+    "series-description": "EER_EPMRU_PF4_RGC_DPG",
+    "value": "1.95",
+    "units": "$/GAL"
+   },
+   {
+    "period": "2025-12-01",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "EER_EPD2DXL0_PF4_RGC_DPG",
+    "series-description": "EER_EPD2DXL0_PF4_RGC_DPG",
+    "value": 2.25,
+    "units": "$/GAL"
+   },
+   {
+    "period": "2025-12-01",
+    "duoarea": "X",
+    "area-name": "NA",
+    "product": "P",
+    "product-name": "n",
+    "process": "PF4",
+    "process-name": "Spot Price FOB",
+    "series": "RBRTE",
+    "series-description": "RBRTE",
+    "value": null,
+    "units": "$/BBL"
+   }
+  ]
+ },
+ "request": {
+  "command": "/v2/petroleum/pri/spt/data/"
+ },
+ "apiVersion": "2.1.8"
+}
