@@ -1,0 +1,4 @@
+State/Refiner/Location table (Table 3 style),,,,,,,,
+COMPANY,SITE,STATE,PADD,Atmospheric Crude Distillation Operating (b/cd),Atmospheric Crude Distillation Idle (b/cd),Vacuum Distillation (b/sd),Delayed Coking (b/sd),Catalytic Cracking Fresh (b/sd),Catalytic Reforming Low Pressure (b/sd)
+Hunt Example Co,Tuscaloosa,Alabama,3,"50,000",0,"25,000","40,000",0,"19,000"
+Goodway Example LLC,Atmore,Alabama,3,"4,100",0,0,0,0,0
